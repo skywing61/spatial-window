@@ -25,10 +25,18 @@ async function bootstrap(): Promise<void> {
 
   const player = new SpatialWindowPlayer(canvas);
   const params = new URLSearchParams(window.location.search);
-  const sceneId = params.get('scene') ?? 'coastal_castle_01';
+  // ?scene=<資料夾名稱> 或 #<資料夾名稱>；資料夾放在 public/scenes/ 底下。#london、#coastal 是內建場景的簡稱
+  const SCENE_ALIASES: Record<string, string> = { london: 'london_window_01', coastal: 'coastal_castle_01' };
+  const sceneFromUrl = (): string => {
+    const raw = params.get('scene') ?? (window.location.hash.slice(1) || 'coastal_castle_01');
+    return SCENE_ALIASES[raw] ?? raw;
+  };
 
-  await player.loadScene(`./scenes/${sceneId}/scene_config.json`);
+  await player.loadScene(`./scenes/${sceneFromUrl()}/scene_config.json`);
   new DebugOverlay(hudEl, player);
+  window.addEventListener('hashchange', () => {
+    if (!params.get('scene')) window.location.reload();
+  });
 
   // 暴露全域控制介面，供 RK3588 Android WebView / 外部人眼追蹤與測試腳本呼叫
   window.SpatialWindow = {

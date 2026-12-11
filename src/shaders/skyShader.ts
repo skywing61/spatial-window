@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { colorGradeGlsl } from './colorGrade.glsl';
 
 /**
  * 24 小時程序化漸層天空底層 Shader（renderOrder: 5, depthWrite: false）。
@@ -38,6 +39,8 @@ export function createSkyBackdropMesh(): THREE.Mesh {
 
       varying vec2 vUv;
 
+      ${colorGradeGlsl}
+
       float hash21(vec2 p) {
         p = fract(p * vec2(123.34, 456.21));
         p += dot(p, p + 45.32);
@@ -68,7 +71,8 @@ export function createSkyBackdropMesh(): THREE.Mesh {
           col += vec3(0.86, 0.93, 1.0) * star * 0.85;
         }
 
-        gl_FragColor = vec4(col, 1.0);
+        // uniform 色碼是線性值，轉回 sRGB 再輸出
+        gl_FragColor = vec4(swLinearToSrgb(col), 1.0);
       }
     `,
   });

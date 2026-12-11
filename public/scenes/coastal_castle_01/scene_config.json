@@ -1,6 +1,7 @@
 {
   "scene_id": "coastal_castle_01",
   "overscan_ratio": 1.25,
+  "content_zoom": 1.2,
   "screen_physical_size_m": [
     0.95,
     0.53
@@ -10,6 +11,12 @@
     0.0,
     0.95
   ],
+  "viewing_zone": {
+    "x_m": 0.35,
+    "y_m": 0.2,
+    "z_min_m": 0.6,
+    "z_max_m": 1.8
+  },
   "environment": {
     "location_mode": "scene",
     "location": {
@@ -20,6 +27,7 @@
       "facing_azimuth_deg": 215.0
     },
     "sync_real_time": true,
+    "time_source": "viewer_clock",
     "weather_poll_interval_min": 20,
     "wind_playback_rate_range": [
       0.6,
@@ -36,67 +44,51 @@
       "id": "L1",
       "type": "video_opaque",
       "src": "layers/L1_sky.mp4",
-      "z_base": -7.5,
-      "mesh_segments": [
-        1,
-        1
-      ],
-      "depth_scale": 0.0,
+      "z_base": -60.0,
       "render_order": 10
     },
     {
       "id": "L2_far",
-      "type": "image_rgba",
+      "type": "image_plane",
       "src": "layers/L2_far.png",
-      "depth_map": "layers/L2_far_depth.png",
-      "normal_map": "layers/L2_far_normal.png",
       "emissive_map": "layers/L2_far_emissive.png",
-      "z_base": -3.8,
-      "mesh_segments": [
-        32,
-        24
-      ],
-      "depth_scale": 0.22,
+      "z_base": -30.0,
       "render_order": 18
     },
     {
       "id": "L2_near",
-      "type": "image_rgba",
+      "type": "image_plane",
       "src": "layers/L2_near.png",
-      "depth_map": "layers/L2_near_depth.png",
-      "normal_map": "layers/L2_near_normal.png",
       "emissive_map": "layers/L2_near_emissive.png",
-      "z_base": -1.15,
-      "mesh_segments": [
-        48,
-        32
-      ],
-      "depth_scale": 0.18,
+      "z_base": -8.0,
       "render_order": 22
     },
     {
       "id": "L3",
-      "type": "video_packed_3in1",
-      "src": "layers/L3_near_packed.mp4",
-      "alt_2in1_src": "layers/L3_near_2in1.mp4",
-      "depth_map": "layers/L3_depth.png",
-      "z_base": -0.35,
-      "mesh_segments": [
-        64,
-        64
-      ],
-      "depth_scale": 0.1,
-      "render_order": 30
+      "type": "image_plane",
+      "src": "layers/L3_ivy.png",
+      "z_base": -0.3,
+      "render_order": 30,
+      "motion": {
+        "sway": 0.006,
+        "rot_deg": 0.25,
+        "pivot": [
+          0.5,
+          1.0
+        ],
+        "period_s": 7.0,
+        "phase": 1.3
+      }
     }
   ],
   "particles": [
     {
       "preset": "rain_streaks",
       "z_range": [
-        -1.8,
-        -0.22
+        -3.0,
+        -0.5
       ],
-      "count": 200,
+      "count": 260,
       "render_order": 25
     }
   ]

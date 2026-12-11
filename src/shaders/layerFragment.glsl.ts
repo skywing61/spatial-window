@@ -1,9 +1,13 @@
+import { colorGradeGlsl } from './colorGrade.glsl';
+
 /**
- * 混合圖層 Fragment Shader：
+ * 混合圖層 Fragment Shader（舊版 L1 影片 / L2 深度網格 / L3 打包影片）：
  * - 支援 opaque / image_rgba / video_packed_2in1 / video_packed_3in1 解包
  * - YUV420p Alpha 收邊：smoothstep(0.08, 0.92, alpha)
  * - 靜態 normal_map 或 3合1 右下角 Depth 4點 Sobel 梯度即時法線
- * - 動態太陽打光 + 夜間自發光 emissive_map + 層級深度霧氣 Depth Fog
+ * - 照片原色輸出（sRGB → 線性 → sRGB），可選的重新打光 uRelight 與霧氣 uFogAmount 預設為 0
+ * - 晝夜調色 + 夜間自發光 emissive_map
+ * - 輸出預乘 Alpha
  */
 export const layerFragmentShader = /* glsl */ `
   uniform sampler2D uMainMap;
@@ -21,6 +25,9 @@ export const layerFragmentShader = /* glsl */ `
   uniform vec3 uSunColor;
   uniform vec3 uAmbientColor;
   uniform float uNightFactor;
+  uniform float uRelight;      // 0 = 照片原色；1 = 舊版完整 N·L 打光
+  uniform vec3 uDayTint;
+  uniform vec3 uNightTint;
 
   uniform vec3 uFogColor;
   uniform float uFogAmount;
@@ -30,6 +37,8 @@ export const layerFragmentShader = /* glsl */ `
 
   varying vec2 vUv;
   varying float vSampledDepth;
+
+  ${colorGradeGlsl}
 
   vec2 clampSubUv(vec2 uv) {
     return clamp(uv, 0.003, 0.997);
@@ -72,7 +81,7 @@ export const layerFragmentShader = /* glsl */ `
     } else if (uPackMode == 1) {
       // L2 image_rgba
       vec4 tex = texture2D(uMainMap, vUv);
-      albedo = tex.rgb;
+      albedo = tex.rgb / max(tex.a, 1e-4); // 貼圖上傳時已預乘 Alpha
       alpha = tex.a * uLayerOpacity;
       depthVal = texture2D(uDepthMap, vUv).r;
     } else if (uPackMode == 2) {
@@ -113,41 +122,35 @@ export const layerFragmentShader = /* glsl */ `
 
     // Debug 可視化檢驗模式
     if (uDebugView == 1) {
-      gl_FragColor = vec4(vec3(depthVal), alpha);
+      gl_FragColor = vec4(vec3(depthVal) * alpha, alpha);
       return;
     } else if (uDebugView == 2) {
-      gl_FragColor = vec4(normal * 0.5 + 0.5, alpha);
+      gl_FragColor = vec4((normal * 0.5 + 0.5) * alpha, alpha);
       return;
     } else if (uDebugView == 3) {
       gl_FragColor = vec4(vec3(alpha), 1.0);
       return;
     }
 
-    // 動態受光計算
-    vec3 litColor = albedo;
-    if (uPackMode != 0) {
+    // 照片本身已經有光影：預設不重新打光，只做晝夜調色
+    vec3 lin = swSrgbToLinear(albedo);
+    if (uPackMode != 0 && uRelight > 0.001) {
       vec3 sunDir = normalize(uSunDir);
       float ndotl = clamp(dot(normal, sunDir), 0.0, 1.0);
-      // 夜間平滑壓暗環境漫射，避免夜景過亮
       vec3 dayLight = uAmbientColor + uSunColor * (ndotl * 0.75);
-      vec3 nightLight = vec3(0.16, 0.21, 0.30) + uSunColor * (ndotl * 0.12);
-      vec3 lighting = mix(dayLight, nightLight, uNightFactor);
-      litColor = albedo * lighting;
-    } else {
-      // L1 遠景雲海隨晝夜調色
-      vec3 skyTint = mix(vec3(1.0, 0.99, 0.97), vec3(0.14, 0.19, 0.30), uNightFactor);
-      litColor = albedo * skyTint;
+      lin *= mix(vec3(1.0), dayLight, clamp(uRelight, 0.0, 1.0));
     }
+    lin = swTimeGrade(lin, uDayTint, uNightTint, uNightFactor);
 
     // 夜間自發光（建築窗戶、路燈、地標燈帶）
     if (uHasEmissiveMap && uNightFactor > 0.01) {
-      vec3 emissive = texture2D(uEmissiveMap, vUv).rgb;
-      litColor += emissive * smoothstep(0.15, 0.85, uNightFactor) * 1.35;
+      vec3 emissive = swSrgbToLinear(texture2D(uEmissiveMap, vUv).rgb);
+      lin += emissive * smoothstep(0.15, 0.85, uNightFactor) * 1.2;
     }
 
-    // 層級深度霧氣（Depth Fog）
-    litColor = mix(litColor, uFogColor, clamp(uFogAmount, 0.0, 0.85));
+    // 層級霧氣（預設 0；uFogColor 已是線性值）
+    lin = mix(lin, uFogColor, clamp(uFogAmount, 0.0, 0.85));
 
-    gl_FragColor = vec4(litColor, alpha);
+    gl_FragColor = vec4(swLinearToSrgb(lin) * alpha, alpha);
   }
 `;

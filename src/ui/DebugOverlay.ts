@@ -281,9 +281,18 @@ export class DebugOverlay {
     const s = this.player.getStats();
     const env = s.env;
     this.fpsBadge.textContent = `${s.fps} FPS`;
-    this.eyeReadout.textContent = `${s.eye.x.toFixed(2)}, ${s.eye.y.toFixed(2)}, ${s.eye.z.toFixed(2)}`;
+    this.eyeReadout.textContent =
+      `${s.eye.x.toFixed(2)}, ${s.eye.y.toFixed(2)}, ${s.eye.z.toFixed(2)}` +
+      (s.eyeClamped ? ' · 已到邊界' : '') +
+      ` · 安全 ±${Math.round(s.safeZone.maxX * 100)}/±${Math.round(s.safeZone.maxY * 100)} cm，最近 ${Math.round(s.safeZone.minZ * 100)} cm`;
     this.gpuReadout.textContent = `${s.drawCalls} calls · ${s.triangles} tris`;
-    this.envLocReadout.textContent = `${env.locationName} · ${env.localTimeLabel}`;
+    const clockLabel: Record<string, string> = {
+      viewer_clock: '跟你的時鐘',
+      scene_clock: '當地時間',
+      fixed: '固定',
+      override: '手動',
+    };
+    this.envLocReadout.textContent = `${env.locationName} · ${env.localTimeLabel}（${clockLabel[env.timeSourceLabel] ?? env.timeSourceLabel}）`;
     this.envSunReadout.textContent = `仰角 ${env.sunAltitudeDeg.toFixed(1)}° · 夜 ${Math.round(env.nightFactor * 100)}%`;
     this.envWeatherReadout.textContent = `雲 ${Math.round(env.weather.cloudCover)}% · 雨 ${env.weather.precipitation.toFixed(1)} · ${env.windPlaybackRate.toFixed(2)}×`;
 

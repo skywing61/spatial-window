@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ViewingZoneConfig } from '../types/sceneConfig';
 
 export type EyeInputSource = 'pointer' | 'external' | 'center_lock' | 'auto_demo';
 
@@ -14,8 +15,8 @@ export class EyeTrackerInput {
 
   private readonly maxOffsetX: number;
   private readonly maxOffsetY: number;
-  private readonly minZ = 0.5;
-  private readonly maxZ = 2.4;
+  private readonly minZ: number;
+  private readonly maxZ: number;
   private readonly damping = 10.0;
   private isDragging = false;
   private demoPhase = 0;
@@ -31,15 +32,18 @@ export class EyeTrackerInput {
     domElement: HTMLElement,
     defaultEyePosM: [number, number, number],
     screenSizeM: [number, number],
+    viewingZone?: ViewingZoneConfig,
   ) {
     this.domElement = domElement;
     this.defaultEye = new THREE.Vector3(...defaultEyePosM);
     this.targetEye = this.defaultEye.clone();
     this.currentEye = this.defaultEye.clone();
 
-    // 允許大角度離軸測試（橫向約螢幕寬度的 0.75 倍、縱向約螢幕高度的 0.65 倍）
-    this.maxOffsetX = screenSizeM[0] * 0.75;
-    this.maxOffsetY = screenSizeM[1] * 0.65;
+    // 滑鼠模擬的移動範圍 = 場景設定的觀看區域；實際位置還會被「圖層邊緣不能露出」再縮限
+    this.maxOffsetX = viewingZone?.x_m ?? screenSizeM[0] * 0.75;
+    this.maxOffsetY = viewingZone?.y_m ?? screenSizeM[1] * 0.65;
+    this.minZ = viewingZone?.z_min_m ?? 0.5;
+    this.maxZ = viewingZone?.z_max_m ?? 2.4;
 
     this.onPointerMoveBound = this.handlePointerMove.bind(this);
     this.onPointerDownBound = this.handlePointerDown.bind(this);

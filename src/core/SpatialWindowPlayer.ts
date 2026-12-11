@@ -12,6 +12,9 @@ import {
 } from './EnvironmentController';
 import { layerVertexShader } from '../shaders/layerVertex.glsl';
 import { layerFragmentShader } from '../shaders/layerFragment.glsl';
+import { planeLayerFragmentShader, planeLayerVertexShader } from '../shaders/planeLayer.glsl';
+import { loadSceneManifest } from './SceneManifest';
+import { constrainEye, measureSafeZone, type LayerCoverage } from './ViewingZone';
 
 export interface LayerRuntime {
   config: SceneLayerConfig;
@@ -21,6 +24,17 @@ export interface LayerRuntime {
   videoTexture?: THREE.VideoTexture;
   baseDepthScale: number;
   lastAppliedRate: number;
+  /** 平面圖層（image_plane）或舊版圖層 */
+  isPlane: boolean;
+  baseZ: number;
+  /** 實際用來算平面大小的覆蓋倍率（含 content_zoom） */
+  effectiveOverscan: number;
+  baseWidth: number;
+  baseHeight: number;
+  /** 細微動態的最大位移（以 baseWidth 為 1 的比例） */
+  motionMarginRatio: number;
+  /** 這層是否要算進「邊緣不能露出」的檢查 */
+  coversWindow: boolean;
 }
 
 interface ParticleRuntime {
@@ -44,6 +58,11 @@ export interface PlayerStats {
   drawCalls: number;
   triangles: number;
   env: EnvironmentFrameState;
+  /** 人眼被拉回安全範圍時為 true（代表再移就會看到圖層邊緣） */
+  eyeClamped: boolean;
+  /** 在預設距離下左右 / 上下最多可移動多少、最近可靠多近（公尺） */
+  safeZone: { maxX: number; maxY: number; minZ: number };
+  layerCount: number;
 }
 
 /**
@@ -80,6 +99,10 @@ export class SpatialWindowPlayer {
   private depthMultiplier = 1.0;
   private debugView: DebugViewMode = 0;
   private l3Mode: '3in1' | '2in1' = '3in1';
+  private coverage: LayerCoverage[] = [];
+  private safeZone = { maxX: 0, maxY: 0, minZ: 0 };
+  private readonly constrainedEye = new THREE.Vector3();
+  private eyeClamped = false;
   private particlesEnabled = true;
   private glassRainEnabled = true;
   private frameVisible = false;
@@ -110,6 +133,8 @@ export class SpatialWindowPlayer {
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.sortObjects = true;
     this.renderer.autoClear = true;
+    // 畫面輸出為 sRGB；自訂 shader 內部已手動做 sRGB ⇄ 線性轉換
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
 
@@ -127,12 +152,10 @@ export class SpatialWindowPlayer {
   }
 
   public async loadScene(sceneConfigUrl: string): Promise<void> {
-    const res = await fetch(sceneConfigUrl);
-    if (!res.ok) {
-      throw new Error(`無法載入 scene_config.json：${res.status} ${res.statusText}`);
-    }
-    this.config = (await res.json()) as SceneConfig;
-    this.sceneBaseUrl = sceneConfigUrl.slice(0, sceneConfigUrl.lastIndexOf('/') + 1);
+    // 支援本專案 scene_config.json、banana3 的 scene_config.json，以及 layers.json
+    const loaded = await loadSceneManifest(sceneConfigUrl);
+    this.config = loaded.config;
+    this.sceneBaseUrl = loaded.baseUrl;
 
     this.clearSceneObjects();
 
@@ -145,6 +168,7 @@ export class SpatialWindowPlayer {
       this.canvas,
       this.config.default_eye_pos_m,
       this.config.screen_physical_size_m,
+      this.config.viewing_zone,
     );
     this.envController = new EnvironmentController(this.config.environment);
 
@@ -188,15 +212,148 @@ export class SpatialWindowPlayer {
     this.windowFrameGroup.visible = this.frameVisible;
     this.scene.add(this.windowFrameGroup);
 
+    this.rebuildCoverage();
     this.syncEnvironmentToScene(this.envController.update());
   }
 
+  /** 依目前各層深度與大小，重算「人眼移到哪裡會看到邊緣」的檢查資料 */
+  private rebuildCoverage(): void {
+    this.coverage = this.layers
+      .filter((l) => l.coversWindow && l.mesh.visible)
+      .map((l) => {
+        const scale = l.mesh.scale.x;
+        const width = l.baseWidth * scale;
+        return {
+          depth: Math.max(-l.mesh.position.z, 0.001),
+          halfWidth: width * 0.5,
+          halfHeight: l.baseHeight * scale * 0.5,
+          margin: width * l.motionMarginRatio,
+        };
+      });
+    if (this.offAxisCamera) {
+      this.safeZone = measureSafeZone(
+        this.offAxisCamera.defaultEyePos,
+        this.offAxisCamera.screenWidth * 0.5,
+        this.offAxisCamera.screenHeight * 0.5,
+        this.coverage,
+      );
+    }
+  }
+
+  private computeEffectiveOverscan(cfg: SceneLayerConfig): number {
+    const zoom = Math.max(this.config.content_zoom ?? 1, 1);
+    const base =
+      cfg.overscan ??
+      (cfg.type === 'video_opaque' ? Math.max(this.config.overscan_ratio, 1.6) : this.config.overscan_ratio);
+    return base * zoom;
+  }
+
+  /**
+   * 平面透明圖層：一張 RGBA PNG 放在自己的深度上，沒有深度網格。
+   * 平面大小依深度反算，中心視角下各層與原圖完全對齊。
+   */
+  private async createPlaneLayer(cfg: SceneLayerConfig): Promise<LayerRuntime> {
+    const overscan = this.computeEffectiveOverscan(cfg);
+    const size = this.offAxisCamera.computeLayerWorldSize(cfg.z_base, overscan);
+    const m = cfg.motion ?? {};
+    const sway = m.sway ?? 0;
+    const [segX, segY] = cfg.mesh_segments && (cfg.mesh_segments[0] > 1 || cfg.mesh_segments[1] > 1)
+      ? cfg.mesh_segments
+      : sway !== 0
+        ? [24, 24]
+        : [1, 1];
+    const geom = new THREE.PlaneGeometry(size.width, size.height, segX, segY);
+
+    const mainTex = await this.loadImageTexture(this.resolveAsset(cfg.src), true);
+    const emissiveTex = cfg.emissive_map
+      ? await this.loadImageTexture(this.resolveAsset(cfg.emissive_map))
+      : this.fallbackTexture;
+
+    // 圖片比例跟螢幕不同（例如 banana3 的直式 9:16）時置中裁切，不拉伸
+    const img = mainTex.image as { width?: number; height?: number } | undefined;
+    const uvRect = new THREE.Vector4(1, 1, 0, 0);
+    if (img?.width && img?.height) {
+      const texAspect = img.width / img.height;
+      const planeAspect = size.width / size.height;
+      if (texAspect > planeAspect * 1.001) {
+        uvRect.x = planeAspect / texAspect;
+        uvRect.z = (1 - uvRect.x) * 0.5;
+      } else if (texAspect < planeAspect * 0.999) {
+        uvRect.y = texAspect / planeAspect;
+        uvRect.w = (1 - uvRect.y) * 0.5;
+      }
+    }
+
+    const pivot = m.pivot ?? [0.5, 0.5];
+    const rotRad = THREE.MathUtils.degToRad(m.rot_deg ?? 0);
+    const period = Math.max(m.period_s ?? 8, 0.5);
+    const diag = Math.hypot(size.width, size.height);
+    // 動態造成的最大位移（佔寬度比例），從可移動範圍扣掉，避免擺動時露邊
+    const motionMarginRatio =
+      Math.abs(m.bob_x ?? 0) + Math.abs(m.bob_y ?? 0) + Math.abs(sway) + Math.abs(Math.sin(rotRad)) * (diag / size.width);
+
+    const material = new THREE.ShaderMaterial({
+      vertexShader: planeLayerVertexShader,
+      fragmentShader: planeLayerFragmentShader,
+      transparent: true,
+      premultipliedAlpha: true,
+      depthWrite: false,
+      depthTest: true,
+      uniforms: {
+        uMap: { value: mainTex },
+        uEmissiveMap: { value: emissiveTex },
+        uHasEmissiveMap: { value: Boolean(cfg.emissive_map) },
+        uOpacity: { value: cfg.opacity ?? 1.0 },
+        uAlphaPulse: { value: THREE.MathUtils.clamp(m.alpha_pulse ?? 0, 0, 1) },
+        uTime: { value: 0 },
+        uOmega: { value: (Math.PI * 2) / period },
+        uPhase: { value: m.phase ?? 0 },
+        uBob: { value: new THREE.Vector2((m.bob_x ?? 0) * size.width, (m.bob_y ?? 0) * size.width) },
+        uRot: { value: rotRad },
+        uSway: { value: sway * size.width },
+        uPivot: { value: new THREE.Vector2((pivot[0] - 0.5) * size.width, (pivot[1] - 0.5) * size.height) },
+        uPlaneDiag: { value: diag },
+        uPlaneHeight: { value: size.height },
+        uUvRect: { value: uvRect },
+        uDayTint: { value: new THREE.Color(1, 1, 1) },
+        uNightTint: { value: new THREE.Color(1, 1, 1) },
+        uNightFactor: { value: 0 },
+        uDebugView: { value: this.debugView },
+      },
+    });
+
+    const mesh = new THREE.Mesh(geom, material);
+    mesh.name = `Layer_${cfg.id}`;
+    mesh.position.set(0, 0, cfg.z_base);
+    mesh.renderOrder = cfg.render_order;
+    mesh.frustumCulled = false;
+    mesh.visible = cfg.visible !== false;
+
+    return {
+      config: cfg,
+      mesh,
+      material,
+      baseDepthScale: 0,
+      lastAppliedRate: 1.0,
+      isPlane: true,
+      baseZ: cfg.z_base,
+      effectiveOverscan: overscan,
+      baseWidth: size.width,
+      baseHeight: size.height,
+      motionMarginRatio,
+      coversWindow: true,
+    };
+  }
+
   private async createLayer(cfg: SceneLayerConfig): Promise<LayerRuntime> {
-    // L1 純天空雲海加大安全邊界（1.6x），防止大角度抬頭或非 16:9 視窗露出頂部藍底
-    const effectiveOverscan =
-      cfg.type === 'video_opaque' ? Math.max(this.config.overscan_ratio, 1.6) : this.config.overscan_ratio;
+    if (cfg.type === 'image_plane') {
+      return this.createPlaneLayer(cfg);
+    }
+    // L1 純天空雲海加大安全邊界（至少 1.6x），防止大角度抬頭或非 16:9 視窗露出頂部藍底
+    const effectiveOverscan = this.computeEffectiveOverscan(cfg);
     const size = this.offAxisCamera.computeLayerWorldSize(cfg.z_base, effectiveOverscan);
-    const [segX, segY] = cfg.mesh_segments;
+    const [segX, segY] = cfg.mesh_segments ?? [1, 1];
+    const depthScale = cfg.depth_scale ?? 0;
     const geom = new THREE.PlaneGeometry(size.width, size.height, segX, segY);
 
     let mainTex: THREE.Texture = this.fallbackTexture;
@@ -217,7 +374,7 @@ export class SpatialWindowPlayer {
         texelSize.set(1 / video.videoWidth, 1 / video.videoHeight);
       }
     } else {
-      mainTex = await this.loadImageTexture(this.resolveAsset(cfg.src));
+      mainTex = await this.loadImageTexture(this.resolveAsset(cfg.src), true);
       const img = mainTex.image as HTMLImageElement | undefined;
       if (img && img.width > 0 && img.height > 0) {
         texelSize.set(1 / img.width, 1 / img.height);
@@ -237,14 +394,14 @@ export class SpatialWindowPlayer {
     const packMode = this.getPackModeInt(cfg.type);
     const depthMode = this.getDepthModeInt(cfg.type, Boolean(cfg.depth_map));
 
-    const distFromWindow = Math.abs(cfg.z_base);
-    const fogAmount =
-      cfg.type === 'video_opaque' ? 0.14 : THREE.MathUtils.clamp(distFromWindow * 0.08, 0.02, 0.34);
+    // 照片本身已有空氣透視，預設不再加霧
+    const fogAmount = THREE.MathUtils.clamp(cfg.fog ?? 0, 0, 0.85);
 
     const material = new THREE.ShaderMaterial({
       vertexShader: layerVertexShader,
       fragmentShader: layerFragmentShader,
       transparent: true,
+      premultipliedAlpha: true,
       depthWrite: false,
       depthTest: true,
       uniforms: {
@@ -254,7 +411,7 @@ export class SpatialWindowPlayer {
         uEmissiveMap: { value: emissiveTex },
         uPackMode: { value: packMode },
         uDepthMode: { value: depthMode },
-        uDepthScale: { value: cfg.depth_scale * this.depthMultiplier },
+        uDepthScale: { value: depthScale * this.depthMultiplier },
         uDefaultEyePos: { value: this.offAxisCamera.defaultEyePos.clone() },
         uHasNormalMap: { value: Boolean(cfg.normal_map) },
         uHasEmissiveMap: { value: Boolean(cfg.emissive_map) },
@@ -264,9 +421,12 @@ export class SpatialWindowPlayer {
         uSunColor: { value: new THREE.Color('#fff1d6') },
         uAmbientColor: { value: new THREE.Color('#8ea5bf') },
         uNightFactor: { value: 0.0 },
+        uRelight: { value: THREE.MathUtils.clamp(cfg.relight ?? 0, 0, 1) },
+        uDayTint: { value: new THREE.Color(1, 1, 1) },
+        uNightTint: { value: new THREE.Color(1, 1, 1) },
         uFogColor: { value: new THREE.Color('#b8cbe0') },
         uFogAmount: { value: fogAmount },
-        uLayerOpacity: { value: cfg.type === 'video_opaque' ? 0.72 : 1.0 },
+        uLayerOpacity: { value: cfg.opacity ?? 1.0 },
         uDebugView: { value: this.debugView },
       },
     });
@@ -276,6 +436,7 @@ export class SpatialWindowPlayer {
     mesh.position.set(0, 0, cfg.z_base);
     mesh.renderOrder = cfg.render_order;
     mesh.frustumCulled = false;
+    mesh.visible = cfg.visible !== false;
 
     return {
       config: cfg,
@@ -283,8 +444,16 @@ export class SpatialWindowPlayer {
       material,
       video,
       videoTexture,
-      baseDepthScale: cfg.depth_scale,
+      baseDepthScale: depthScale,
       lastAppliedRate: 1.0,
+      isPlane: false,
+      baseZ: cfg.z_base,
+      effectiveOverscan,
+      baseWidth: size.width,
+      baseHeight: size.height,
+      // 有深度位移的舊版網格，邊緣會被推拉，多留一點餘裕
+      motionMarginRatio: depthScale > 0 ? 0.02 : 0,
+      coversWindow: true,
     };
   }
 
@@ -369,14 +538,20 @@ export class SpatialWindowPlayer {
     return tex;
   }
 
-  private loadImageTexture(url: string): Promise<THREE.Texture> {
+  /**
+   * @param colorWithAlpha 主要彩色貼圖：上傳時預乘 Alpha（透明邊緣內插不會出現黑邊或殘色），並產生 mipmap 避免縮小時閃爍
+   */
+  private loadImageTexture(url: string, colorWithAlpha = false): Promise<THREE.Texture> {
     return new Promise((resolve, reject) => {
       this.textureLoader.load(
         url,
         (tex) => {
-          tex.minFilter = THREE.LinearFilter;
+          tex.colorSpace = THREE.NoColorSpace; // shader 內手動解 sRGB
+          tex.premultiplyAlpha = colorWithAlpha;
           tex.magFilter = THREE.LinearFilter;
-          tex.generateMipmaps = false;
+          tex.generateMipmaps = colorWithAlpha;
+          tex.minFilter = colorWithAlpha ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+          tex.anisotropy = colorWithAlpha ? Math.min(4, this.renderer.capabilities.getMaxAnisotropy()) : 1;
           tex.wrapS = THREE.ClampToEdgeWrapping;
           tex.wrapT = THREE.ClampToEdgeWrapping;
           resolve(tex);
@@ -435,6 +610,7 @@ export class SpatialWindowPlayer {
       case 'video_opaque':
         return 0;
       case 'image_rgba':
+      case 'image_plane':
         return 1;
       case 'video_packed_2in1':
         return 2;
@@ -467,18 +643,17 @@ export class SpatialWindowPlayer {
       skyU.uCloudCover.value = env.cloudCoverNorm;
     }
 
-    // 2. 各層光照、霧氣、雲量濃淡與風速 playbackRate
+    // 2. 各層晝夜調色、（選配）打光與霧氣、風速 playbackRate
     for (const layer of this.layers) {
       const u = layer.material.uniforms;
-      u.uSunDir.value.copy(env.sunDir);
-      u.uSunColor.value.copy(env.sunColor);
-      u.uAmbientColor.value.copy(env.ambientColor);
       u.uNightFactor.value = env.nightFactor;
-      u.uFogColor.value.copy(env.fogColor);
-
-      // L1 遠景真實雲海依 cloud_cover 微調透明度，晴天仍保留自然真實雲海質感
-      if (layer.config.type === 'video_opaque') {
-        u.uLayerOpacity.value = THREE.MathUtils.lerp(0.68, 0.96, env.cloudCoverNorm);
+      u.uDayTint.value.copy(env.dayTint);
+      u.uNightTint.value.copy(env.nightTint);
+      if (!layer.isPlane) {
+        u.uSunDir.value.copy(env.sunDir);
+        u.uSunColor.value.copy(env.sunColor);
+        u.uAmbientColor.value.copy(env.ambientColor);
+        u.uFogColor.value.copy(env.fogColor);
       }
 
       // 風速連動 video.playbackRate（[0.6, 1.5]，加遲滯避免頻繁重設干擾 VPU）
@@ -513,7 +688,7 @@ export class SpatialWindowPlayer {
   }
 
   public async setL3PackedMode(mode: '3in1' | '2in1'): Promise<void> {
-    const l3 = this.layers.find((l) => l.config.id === 'L3');
+    const l3 = this.layers.find((l) => l.config.id === 'L3' && !l.isPlane);
     if (!l3 || this.l3Mode === mode) return;
 
     const targetSrc = mode === '3in1' ? l3.config.src : l3.config.alt_2in1_src;
@@ -552,11 +727,23 @@ export class SpatialWindowPlayer {
     this.syncEnvironmentToScene(this.envController.getState());
   }
 
+  /**
+   * 深度倍率：舊版網格調整深度位移量；平面圖層則把每層到玻璃的距離一起縮放
+   * （平面大小會跟著重算，中心視角仍完全對齊）。
+   */
   public setDepthMultiplier(value: number): void {
     this.depthMultiplier = THREE.MathUtils.clamp(value, 0, 2.5);
     for (const layer of this.layers) {
-      layer.material.uniforms.uDepthScale.value = layer.baseDepthScale * this.depthMultiplier;
+      if (layer.isPlane) {
+        const z = layer.baseZ * Math.max(this.depthMultiplier, 0.1);
+        const size = this.offAxisCamera.computeLayerWorldSize(z, layer.effectiveOverscan);
+        layer.mesh.position.z = z;
+        layer.mesh.scale.setScalar(size.width / layer.baseWidth);
+      } else {
+        layer.material.uniforms.uDepthScale.value = layer.baseDepthScale * this.depthMultiplier;
+      }
     }
+    this.rebuildCoverage();
   }
 
   public setDebugView(mode: DebugViewMode): void {
@@ -640,9 +827,23 @@ export class SpatialWindowPlayer {
         (this.glassRainMesh.material as THREE.ShaderMaterial).uniforms.uTime.value = this.elapsedSec;
       }
 
+      for (const layer of this.layers) {
+        if (layer.isPlane) layer.material.uniforms.uTime.value = this.elapsedSec;
+      }
+
       if (this.eyeInput && this.offAxisCamera) {
         const eye = this.eyeInput.update(dt);
-        this.offAxisCamera.updateFromEyePosition(eye);
+        // 人眼超出圖層能蓋住的範圍時，拉回到邊緣不露出的最遠處
+        constrainEye(
+          eye,
+          this.offAxisCamera.defaultEyePos,
+          this.offAxisCamera.screenWidth * 0.5,
+          this.offAxisCamera.screenHeight * 0.5,
+          this.coverage,
+          this.constrainedEye,
+        );
+        this.eyeClamped = this.constrainedEye.distanceToSquared(eye) > 1e-8;
+        this.offAxisCamera.updateFromEyePosition(this.constrainedEye);
       }
 
       if (this.particlesEnabled && this.envController) {
@@ -681,7 +882,7 @@ export class SpatialWindowPlayer {
   }
 
   public getStats(): PlayerStats {
-    const eye = this.eyeInput?.currentEye ?? new THREE.Vector3();
+    const eye = this.eyeInput ? this.constrainedEye : new THREE.Vector3();
     return {
       fps: this.currentFps,
       eye: { x: eye.x, y: eye.y, z: eye.z },
@@ -693,6 +894,9 @@ export class SpatialWindowPlayer {
       drawCalls: this.renderer.info.render.calls,
       triangles: this.renderer.info.render.triangles,
       env: this.envController.getState(),
+      eyeClamped: this.eyeClamped,
+      safeZone: this.safeZone,
+      layerCount: this.layers.length,
     };
   }
 
@@ -712,12 +916,17 @@ export class SpatialWindowPlayer {
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.offAxisCamera?.setViewportAspect(window.innerWidth / Math.max(window.innerHeight, 1));
+    this.rebuildCoverage();
   }
 
   private clearSceneObjects(): void {
     for (const l of this.layers) {
       l.video?.pause();
       l.videoTexture?.dispose();
+      for (const key of ['uMap', 'uMainMap', 'uDepthMap', 'uNormalMap', 'uEmissiveMap']) {
+        const tex = l.material.uniforms[key]?.value as THREE.Texture | undefined;
+        if (tex && tex !== this.fallbackTexture && tex !== l.videoTexture) tex.dispose();
+      }
       l.mesh.geometry.dispose();
       l.material.dispose();
       this.scene.remove(l.mesh);
