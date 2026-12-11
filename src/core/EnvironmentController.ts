@@ -1,0 +1,406 @@
+import * as THREE from 'three';
+import * as SunCalc from 'suncalc';
+import type { SceneEnvironmentConfig } from '../types/sceneConfig';
+
+export type WeatherOverridePreset = 'live' | 'clear' | 'cloudy' | 'rain' | 'storm';
+
+export interface WeatherState {
+  weatherCode: number;
+  cloudCover: number; // 0..100 (%)
+  precipitation: number; // mm/h
+  windSpeedKmh: number; // km/h
+  source: 'open-meteo' | 'cache' | 'fallback' | 'override';
+  updatedAtIso: string;
+}
+
+export interface EnvironmentFrameState {
+  locationName: string;
+  timezone: string;
+  localTimeLabel: string;
+  localHour: number; // 0..24
+  sunAltitudeDeg: number;
+  sunAzimuthDeg: number;
+  sunDir: THREE.Vector3;
+  sunScreenPos: THREE.Vector2;
+  sunGlowStrength: number;
+  nightFactor: number; // 0..1
+  zenithColor: THREE.Color;
+  horizonColor: THREE.Color;
+  glowColor: THREE.Color;
+  sunColor: THREE.Color;
+  ambientColor: THREE.Color;
+  fogColor: THREE.Color;
+  cloudCoverNorm: number; // 0..1
+  rainIntensity: number; // 0..1
+  windPlaybackRate: number; // [0.6, 1.5]
+  windLateralFactor: number; // 粒子橫向風速倍率
+  weather: WeatherState;
+  weatherOverride: WeatherOverridePreset;
+  timeOverrideHour: number | null;
+}
+
+const DEFAULT_WEATHER: WeatherState = {
+  weatherCode: 2,
+  cloudCover: 38,
+  precipitation: 0,
+  windSpeedKmh: 11,
+  source: 'fallback',
+  updatedAtIso: '',
+};
+
+/**
+ * 真實世界時間、地點與天氣連動控制器（Phase 4）。
+ * - suncalc + facing_azimuth_deg 精準計算目標時區太陽軌跡
+ * - Open-Meteo 免 Key 即時天氣輪詢 + 離線快取容錯
+ * - 風速連動 video.playbackRate (0.6~1.5) 與粒子橫向速度
+ * - Debug Override（目標時區 0~24h 時間軸拖曳 + 強制天氣切換）
+ */
+export class EnvironmentController {
+  private readonly cfg: SceneEnvironmentConfig;
+  private lat: number;
+  private lon: number;
+  private timezone: string;
+  private locationName: string;
+
+  private liveWeather: WeatherState = { ...DEFAULT_WEATHER };
+  private weatherOverride: WeatherOverridePreset = 'live';
+  private timeOverrideHour: number | null = null;
+  private pollTimerId = 0;
+
+  private readonly state: EnvironmentFrameState;
+
+  constructor(cfg?: SceneEnvironmentConfig) {
+    this.cfg = cfg ?? {
+      location_mode: 'scene',
+      location: {
+        name: 'London, UK',
+        lat: 51.5074,
+        lon: -0.1278,
+        timezone: 'Europe/London',
+        facing_azimuth_deg: 240,
+      },
+      sync_real_time: true,
+      weather_poll_interval_min: 20,
+      wind_playback_rate_range: [0.6, 1.5],
+    };
+
+    this.lat = this.cfg.location.lat;
+    this.lon = this.cfg.location.lon;
+    this.timezone = this.cfg.location.timezone;
+    this.locationName = this.cfg.location.name;
+
+    this.state = {
+      locationName: this.locationName,
+      timezone: this.timezone,
+      localTimeLabel: '12:00',
+      localHour: 12,
+      sunAltitudeDeg: 35,
+      sunAzimuthDeg: 180,
+      sunDir: new THREE.Vector3(0.3, 0.7, 0.6).normalize(),
+      sunScreenPos: new THREE.Vector2(0.5, 0.72),
+      sunGlowStrength: 0.25,
+      nightFactor: 0.0,
+      zenithColor: new THREE.Color('#2c6bb8'),
+      horizonColor: new THREE.Color('#bdd9f2'),
+      glowColor: new THREE.Color('#ffaa64'),
+      sunColor: new THREE.Color('#fff2d6'),
+      ambientColor: new THREE.Color('#8ea7c4'),
+      fogColor: new THREE.Color('#b8cbe0'),
+      cloudCoverNorm: 0.38,
+      rainIntensity: 0,
+      windPlaybackRate: 1.0,
+      windLateralFactor: 1.0,
+      weather: { ...this.liveWeather },
+      weatherOverride: 'live',
+      timeOverrideHour: null,
+    };
+
+    this.loadCachedWeather();
+    this.initLocationAndPolling();
+    this.update();
+  }
+
+  private initLocationAndPolling(): void {
+    const startPolling = () => {
+      void this.fetchWeather();
+      const intervalMs = Math.max(5, this.cfg.weather_poll_interval_min || 20) * 60 * 1000;
+      this.pollTimerId = window.setInterval(() => void this.fetchWeather(), intervalMs);
+    };
+
+    if (this.cfg.location_mode === 'local' && 'geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          this.lat = pos.coords.latitude;
+          this.lon = pos.coords.longitude;
+          this.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || this.timezone;
+          this.locationName = 'Local Device';
+          startPolling();
+        },
+        () => {
+          // 拒絕定位時 fallback 至場景預設地點
+          startPolling();
+        },
+        { timeout: 5000 },
+      );
+    } else {
+      startPolling();
+    }
+  }
+
+  private getCacheKey(): string {
+    return `spatial_window_weather_${this.lat.toFixed(2)}_${this.lon.toFixed(2)}`;
+  }
+
+  private loadCachedWeather(): void {
+    try {
+      const raw = localStorage.getItem(this.getCacheKey());
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as WeatherState;
+      if (typeof parsed.cloudCover === 'number') {
+        this.liveWeather = { ...parsed, source: 'cache' };
+      }
+    } catch {
+      // 忽略 localStorage 錯誤
+    }
+  }
+
+  public async fetchWeather(): Promise<void> {
+    const url =
+      `https://api.open-meteo.com/v1/forecast?latitude=${this.lat}&longitude=${this.lon}` +
+      `&current=weather_code,cloud_cover,precipitation,wind_speed_10m&timezone=auto`;
+    try {
+      const ctrl = new AbortController();
+      const timeout = window.setTimeout(() => ctrl.abort(), 7000);
+      const res = await fetch(url, { signal: ctrl.signal });
+      window.clearTimeout(timeout);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        current?: {
+          weather_code?: number;
+          cloud_cover?: number;
+          precipitation?: number;
+          wind_speed_10m?: number;
+          time?: string;
+        };
+      };
+      if (!data.current) return;
+
+      this.liveWeather = {
+        weatherCode: data.current.weather_code ?? 0,
+        cloudCover: data.current.cloud_cover ?? 30,
+        precipitation: data.current.precipitation ?? 0,
+        windSpeedKmh: data.current.wind_speed_10m ?? 10,
+        source: 'open-meteo',
+        updatedAtIso: data.current.time ?? new Date().toISOString(),
+      };
+      try {
+        localStorage.setItem(this.getCacheKey(), JSON.stringify(this.liveWeather));
+      } catch {
+        // 忽略快取寫入失敗
+      }
+    } catch {
+      // 離線容錯：維持快取或預設天氣
+    }
+  }
+
+  /** 設定時間覆寫（目標時區 0..24 小時）；傳入 null 恢復即時同步 */
+  public setTimeOverrideHour(hour: number | null): void {
+    this.timeOverrideHour = hour === null ? null : THREE.MathUtils.clamp(hour, 0, 24);
+    this.update();
+  }
+
+  /** 設定強制天氣覆寫 */
+  public setWeatherOverride(preset: WeatherOverridePreset): void {
+    this.weatherOverride = preset;
+    this.update();
+  }
+
+  private getEffectiveWeather(): WeatherState {
+    switch (this.weatherOverride) {
+      case 'clear':
+        return {
+          weatherCode: 0,
+          cloudCover: 12,
+          precipitation: 0,
+          windSpeedKmh: 7,
+          source: 'override',
+          updatedAtIso: '',
+        };
+      case 'cloudy':
+        return {
+          weatherCode: 3,
+          cloudCover: 84,
+          precipitation: 0,
+          windSpeedKmh: 15,
+          source: 'override',
+          updatedAtIso: '',
+        };
+      case 'rain':
+        return {
+          weatherCode: 61,
+          cloudCover: 90,
+          precipitation: 2.5,
+          windSpeedKmh: 22,
+          source: 'override',
+          updatedAtIso: '',
+        };
+      case 'storm':
+        return {
+          weatherCode: 95,
+          cloudCover: 98,
+          precipitation: 9.5,
+          windSpeedKmh: 40,
+          source: 'override',
+          updatedAtIso: '',
+        };
+      case 'live':
+      default:
+        return this.liveWeather;
+    }
+  }
+
+  /** 計算指定 Date 在目標時區的小時數（0..24）與對應 UTC Date */
+  private resolveEffectiveDate(): { utcDate: Date; localHour: number; label: string } {
+    const now = new Date();
+    // 取得目標時區當下年/月/日/時/分
+    const fmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: this.timezone,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const parts = Object.fromEntries(fmt.formatToParts(now).map((p) => [p.type, p.value]));
+    const curHour = Number(parts.hour) % 24;
+    const curMin = Number(parts.minute);
+    const currentLocalHour = curHour + curMin / 60;
+
+    if (this.timeOverrideHour === null) {
+      const hh = String(curHour).padStart(2, '0');
+      const mm = String(curMin).padStart(2, '0');
+      return { utcDate: now, localHour: currentLocalHour, label: `${hh}:${mm}` };
+    }
+
+    // 依目標時區時間差平移 UTC 時間戳，確保 suncalc 對應正確跨時區太陽位置
+    const deltaHours = this.timeOverrideHour - currentLocalHour;
+    const shifted = new Date(now.getTime() + deltaHours * 3600 * 1000);
+    const h = Math.floor(this.timeOverrideHour) % 24;
+    const m = Math.floor((this.timeOverrideHour - Math.floor(this.timeOverrideHour)) * 60);
+    return {
+      utcDate: shifted,
+      localHour: this.timeOverrideHour,
+      label: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+    };
+  }
+
+  /** 每幀（或低頻）重算太陽向量、天色與天氣驅動參數 */
+  public update(): EnvironmentFrameState {
+    const { utcDate, localHour, label } = this.resolveEffectiveDate();
+    const sunPos = SunCalc.getPosition(utcDate, this.lat, this.lon);
+
+    // 此版本 suncalc 回傳標準地理方位角（度，0°=北, 90°=東, 180°=南, 270°=西）與仰角（度）
+    const compassAzimuthDeg = ((sunPos.azimuth % 360) + 360) % 360;
+    const altDeg = sunPos.altitude;
+    const altRad = THREE.MathUtils.degToRad(altDeg);
+    const relAzimuth = THREE.MathUtils.degToRad(
+      compassAzimuthDeg - this.cfg.location.facing_azimuth_deg,
+    );
+
+    // 日夜權重：仰角 -8° 以下全夜 (1)，+12° 以上全日 (0)
+    const nightFactor = 1.0 - THREE.MathUtils.smoothstep(altDeg, -8, 12);
+    // 晨昏霞光權重：在 -6° ~ +14° 之間達到高峰
+    const goldenFactor =
+      THREE.MathUtils.smoothstep(altDeg, -8, 2) * (1.0 - THREE.MathUtils.smoothstep(altDeg, 5, 18));
+
+    // 3D 光源向量（窗外朝 -Z，建物法線主要朝 +Z）
+    const cosAlt = Math.cos(Math.max(altRad, -0.15));
+    const sx = Math.sin(relAzimuth) * cosAlt;
+    const sy = Math.max(0.08, Math.sin(Math.max(altRad, 0.05)));
+    const sz = Math.max(0.28, Math.cos(relAzimuth) * cosAlt * 0.55 + 0.62);
+    this.state.sunDir.set(sx, sy, sz).normalize();
+
+    // 太陽在天空畫面的投影位置（供天際霞光暈使用）
+    const normAz = Math.atan2(Math.sin(relAzimuth), Math.cos(relAzimuth)); // -PI..PI
+    this.state.sunScreenPos.set(
+      THREE.MathUtils.clamp(0.5 + (normAz / Math.PI) * 0.9, -0.2, 1.2),
+      THREE.MathUtils.clamp(0.35 + (altDeg / 70) * 0.6, 0.15, 0.95),
+    );
+    this.state.sunGlowStrength = THREE.MathUtils.clamp(
+      0.18 * (1 - nightFactor) + goldenFactor * 0.72,
+      0,
+      0.95,
+    );
+
+    // 四段平滑天色（正午 / 晨昏 / 深夜）
+    const dayZenith = new THREE.Color('#2766b5');
+    const duskZenith = new THREE.Color('#2d3e6e');
+    const nightZenith = new THREE.Color('#050b18');
+
+    const dayHorizon = new THREE.Color('#c2ddf5');
+    const duskHorizon = new THREE.Color('#e88a58');
+    const nightHorizon = new THREE.Color('#101d35');
+
+    this.state.zenithColor.lerpColors(dayZenith, nightZenith, nightFactor);
+    this.state.zenithColor.lerp(duskZenith, goldenFactor * 0.65);
+
+    this.state.horizonColor.lerpColors(dayHorizon, nightHorizon, nightFactor);
+    this.state.horizonColor.lerp(duskHorizon, goldenFactor * 0.8);
+
+    this.state.glowColor.lerpColors(new THREE.Color('#fff1cc'), new THREE.Color('#ff7b3b'), goldenFactor);
+
+    this.state.sunColor
+      .lerpColors(new THREE.Color('#fff5e0'), new THREE.Color('#ff8a4c'), goldenFactor * 0.9)
+      .lerp(new THREE.Color('#4d6896'), nightFactor * 0.85);
+
+    this.state.ambientColor
+      .lerpColors(new THREE.Color('#95aec9'), new THREE.Color('#1f2c45'), nightFactor)
+      .lerp(new THREE.Color('#a37b6c'), goldenFactor * 0.35);
+
+    this.state.fogColor.copy(this.state.horizonColor).lerp(this.state.ambientColor, 0.35);
+
+    // 天氣連動
+    const w = this.getEffectiveWeather();
+    const cloudNorm = THREE.MathUtils.clamp(w.cloudCover / 100, 0, 1);
+
+    // WMO weather_code >= 51 代表毛毛雨/降雨/雷雨
+    const isRainCode = w.weatherCode >= 51 && w.weatherCode <= 99;
+    let rainIntensity = THREE.MathUtils.clamp(w.precipitation / 6.0, 0, 1);
+    if (isRainCode && rainIntensity < 0.25) {
+      rainIntensity = 0.35;
+    }
+
+    // 風速映射至 video.playbackRate（嚴格限制於 [0.6, 1.5] 避免 RK3588 VPU 掉幀）
+    const [minRate, maxRate] = this.cfg.wind_playback_rate_range;
+    const windNorm = THREE.MathUtils.clamp(w.windSpeedKmh / 42.0, 0, 1);
+    const playbackRate = THREE.MathUtils.lerp(minRate, maxRate, windNorm);
+
+    this.state.locationName = this.locationName;
+    this.state.timezone = this.timezone;
+    this.state.localTimeLabel = label;
+    this.state.localHour = localHour;
+    this.state.sunAltitudeDeg = altDeg;
+    this.state.sunAzimuthDeg = compassAzimuthDeg;
+    this.state.nightFactor = nightFactor;
+    this.state.cloudCoverNorm = cloudNorm;
+    this.state.rainIntensity = rainIntensity;
+    this.state.windPlaybackRate = playbackRate;
+    this.state.windLateralFactor = 0.4 + windNorm * 2.4;
+    this.state.weather = w;
+    this.state.weatherOverride = this.weatherOverride;
+    this.state.timeOverrideHour = this.timeOverrideHour;
+
+    return this.state;
+  }
+
+  public getState(): EnvironmentFrameState {
+    return this.state;
+  }
+
+  public dispose(): void {
+    if (this.pollTimerId) {
+      window.clearInterval(this.pollTimerId);
+    }
+  }
+}

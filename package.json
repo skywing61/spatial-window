@@ -1,0 +1,22 @@
+{
+  "name": "spatial-window-player",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "gen:test-scene": "python scripts/generate_test_scene.py"
+  },
+  "dependencies": {
+    "suncalc": "^2.1.4",
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/suncalc": "^1.9.2",
+    "@types/three": "^0.172.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.11"
+  }
+}

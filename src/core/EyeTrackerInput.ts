@@ -1,0 +1,157 @@
+import * as THREE from 'three';
+
+export type EyeInputSource = 'pointer' | 'external' | 'center_lock' | 'auto_demo';
+
+/**
+ * 人眼座標輸入控制器。
+ * 開發期提供滑鼠/觸控與滾輪模擬，並預留外部人眼追蹤座標注入接口。
+ */
+export class EyeTrackerInput {
+  public readonly defaultEye: THREE.Vector3;
+  public readonly targetEye: THREE.Vector3;
+  public readonly currentEye: THREE.Vector3;
+  public source: EyeInputSource = 'pointer';
+
+  private readonly maxOffsetX: number;
+  private readonly maxOffsetY: number;
+  private readonly minZ = 0.5;
+  private readonly maxZ = 2.4;
+  private readonly damping = 10.0;
+  private isDragging = false;
+  private demoPhase = 0;
+  private domElement: HTMLElement;
+
+  private readonly onPointerMoveBound: (e: PointerEvent) => void;
+  private readonly onPointerDownBound: (e: PointerEvent) => void;
+  private readonly onPointerUpBound: () => void;
+  private readonly onWheelBound: (e: WheelEvent) => void;
+  private readonly onKeyDownBound: (e: KeyboardEvent) => void;
+
+  constructor(
+    domElement: HTMLElement,
+    defaultEyePosM: [number, number, number],
+    screenSizeM: [number, number],
+  ) {
+    this.domElement = domElement;
+    this.defaultEye = new THREE.Vector3(...defaultEyePosM);
+    this.targetEye = this.defaultEye.clone();
+    this.currentEye = this.defaultEye.clone();
+
+    // 允許大角度離軸測試（橫向約螢幕寬度的 0.75 倍、縱向約螢幕高度的 0.65 倍）
+    this.maxOffsetX = screenSizeM[0] * 0.75;
+    this.maxOffsetY = screenSizeM[1] * 0.65;
+
+    this.onPointerMoveBound = this.handlePointerMove.bind(this);
+    this.onPointerDownBound = this.handlePointerDown.bind(this);
+    this.onPointerUpBound = this.handlePointerUp.bind(this);
+    this.onWheelBound = this.handleWheel.bind(this);
+    this.onKeyDownBound = this.handleKeyDown.bind(this);
+
+    domElement.addEventListener('pointermove', this.onPointerMoveBound);
+    domElement.addEventListener('pointerdown', this.onPointerDownBound);
+    window.addEventListener('pointerup', this.onPointerUpBound);
+    domElement.addEventListener('wheel', this.onWheelBound, { passive: false });
+    window.addEventListener('keydown', this.onKeyDownBound);
+  }
+
+  private handlePointerDown(e: PointerEvent): void {
+    if (e.button === 0) {
+      this.isDragging = true;
+      if (this.source !== 'center_lock') {
+        this.source = 'pointer';
+        this.updateFromClientCoords(e.clientX, e.clientY);
+      }
+    }
+  }
+
+  private handlePointerUp(): void {
+    this.isDragging = false;
+  }
+
+  private handlePointerMove(e: PointerEvent): void {
+    if (this.source === 'center_lock' || this.source === 'external' || this.source === 'auto_demo') {
+      if (!this.isDragging) return;
+      this.source = 'pointer';
+    }
+    this.updateFromClientCoords(e.clientX, e.clientY);
+  }
+
+  private updateFromClientCoords(clientX: number, clientY: number): void {
+    const rect = this.domElement.getBoundingClientRect();
+    const nx = ((clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
+    const ny = -(((clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1);
+
+    this.targetEye.x = THREE.MathUtils.clamp(nx, -1, 1) * this.maxOffsetX;
+    this.targetEye.y = THREE.MathUtils.clamp(ny, -1, 1) * this.maxOffsetY;
+  }
+
+  private handleWheel(e: WheelEvent): void {
+    e.preventDefault();
+    if (this.source === 'center_lock') return;
+    this.source = 'pointer';
+    this.targetEye.z = THREE.MathUtils.clamp(
+      this.targetEye.z + e.deltaY * 0.0008,
+      this.minZ,
+      this.maxZ,
+    );
+  }
+
+  private handleKeyDown(e: KeyboardEvent): void {
+    if (e.key === 'r' || e.key === 'R') {
+      this.resetToCenter();
+    }
+  }
+
+  /** 歸零回中心視角 (0, 0, ez_default) */
+  public resetToCenter(snap = false): void {
+    this.targetEye.copy(this.defaultEye);
+    if (snap) {
+      this.currentEye.copy(this.defaultEye);
+    }
+  }
+
+  /** 切換中心鎖定模式（用於驗證 100% 像素重合） */
+  public setCenterLock(locked: boolean): void {
+    this.source = locked ? 'center_lock' : 'pointer';
+    if (locked) {
+      this.resetToCenter(true);
+    }
+  }
+
+  /** 切換自動慢速擺頭 Demo（方便不移動滑鼠直接檢視 3D 視差） */
+  public setAutoDemo(enabled: boolean): void {
+    this.source = enabled ? 'auto_demo' : 'pointer';
+    if (!enabled) {
+      this.resetToCenter(false);
+    }
+  }
+
+  /** 供 Phase 5 RK3588 WebView / WebSocket 人眼追蹤注入即時座標（公尺） */
+  public setExternalEyePosition(x: number, y: number, z: number): void {
+    this.source = 'external';
+    this.targetEye.set(x, y, THREE.MathUtils.clamp(z, this.minZ, this.maxZ));
+  }
+
+  /** 每幀以指數平滑更新當前人眼座標 */
+  public update(deltaSec: number): THREE.Vector3 {
+    if (this.source === 'auto_demo') {
+      this.demoPhase += deltaSec * 1.15;
+      this.targetEye.set(
+        Math.sin(this.demoPhase) * this.maxOffsetX * 0.65,
+        Math.sin(this.demoPhase * 0.65) * this.maxOffsetY * 0.35,
+        this.defaultEye.z + Math.cos(this.demoPhase * 0.5) * 0.14,
+      );
+    }
+    const alpha = 1 - Math.exp(-this.damping * Math.min(deltaSec, 0.1));
+    this.currentEye.lerp(this.targetEye, alpha);
+    return this.currentEye;
+  }
+
+  public dispose(): void {
+    this.domElement.removeEventListener('pointermove', this.onPointerMoveBound);
+    this.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
+    window.removeEventListener('pointerup', this.onPointerUpBound);
+    this.domElement.removeEventListener('wheel', this.onWheelBound);
+    window.removeEventListener('keydown', this.onKeyDownBound);
+  }
+}

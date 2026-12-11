@@ -1,0 +1,66 @@
+{
+  "scene_id": "london_window_01",
+  "overscan_ratio": 1.25,
+  "screen_physical_size_m": [0.95, 0.53],
+  "default_eye_pos_m": [0.0, 0.0, 0.95],
+  "environment": {
+    "location_mode": "scene",
+    "location": {
+      "name": "London, UK",
+      "lat": 51.5074,
+      "lon": -0.1278,
+      "timezone": "Europe/London",
+      "facing_azimuth_deg": 240
+    },
+    "sync_real_time": true,
+    "weather_poll_interval_min": 20,
+    "wind_playback_rate_range": [0.6, 1.5],
+    "glass_rain_layer": {
+      "enabled": true,
+      "z_base": -0.01,
+      "render_order": 35
+    }
+  },
+  "layers": [
+    {
+      "id": "L1",
+      "type": "video_opaque",
+      "src": "layers/L1_sky.mp4",
+      "z_base": -6.0,
+      "mesh_segments": [1, 1],
+      "depth_scale": 0.0,
+      "render_order": 10
+    },
+    {
+      "id": "L2",
+      "type": "image_rgba",
+      "src": "layers/L2_mid.png",
+      "depth_map": "layers/L2_depth.png",
+      "normal_map": "layers/L2_normal.png",
+      "emissive_map": "layers/L2_emissive.png",
+      "z_base": -2.2,
+      "mesh_segments": [128, 72],
+      "depth_scale": 1.85,
+      "render_order": 20
+    },
+    {
+      "id": "L3",
+      "type": "video_packed_3in1",
+      "src": "layers/L3_near_packed.mp4",
+      "alt_2in1_src": "layers/L3_near_2in1.mp4",
+      "depth_map": "layers/L3_depth.png",
+      "z_base": -0.42,
+      "mesh_segments": [64, 64],
+      "depth_scale": 0.35,
+      "render_order": 30
+    }
+  ],
+  "particles": [
+    {
+      "preset": "rain_streaks",
+      "z_range": [-1.6, -0.25],
+      "count": 200,
+      "render_order": 25
+    }
+  ]
+}

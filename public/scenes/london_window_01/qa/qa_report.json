@@ -1,0 +1,47 @@
+{
+  "composite_fg_mae": 0.006,
+  "composite_passed": true,
+  "depth_edge_l2": {
+    "passed": true,
+    "min_ring_depth": 26,
+    "cliff_ratio": 0.0
+  },
+  "depth_edge_l3": {
+    "passed": true,
+    "min_ring_depth": 64,
+    "cliff_ratio": 0.0
+  },
+  "videos": [
+    {
+      "file": "L1_sky.mp4",
+      "passed": true,
+      "has_audio": false,
+      "codec": "h264",
+      "pix_fmt": "yuv420p",
+      "resolution": "1920x1080",
+      "frame_count": 120,
+      "loop_ssim": 0.981
+    },
+    {
+      "file": "L3_near_packed.mp4",
+      "passed": true,
+      "has_audio": false,
+      "codec": "h264",
+      "pix_fmt": "yuv420p",
+      "resolution": "1920x2160",
+      "frame_count": 120,
+      "loop_ssim": 0.9919
+    },
+    {
+      "file": "L3_near_2in1.mp4",
+      "passed": true,
+      "has_audio": false,
+      "codec": "h264",
+      "pix_fmt": "yuv420p",
+      "resolution": "1920x2160",
+      "frame_count": 120,
+      "loop_ssim": 0.992
+    }
+  ],
+  "all_passed": true
+}

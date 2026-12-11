@@ -1,0 +1,103 @@
+{
+  "scene_id": "coastal_castle_01",
+  "overscan_ratio": 1.25,
+  "screen_physical_size_m": [
+    0.95,
+    0.53
+  ],
+  "default_eye_pos_m": [
+    0.0,
+    0.0,
+    0.95
+  ],
+  "environment": {
+    "location_mode": "scene",
+    "location": {
+      "name": "Nice, France",
+      "lat": 43.6961,
+      "lon": 7.2718,
+      "timezone": "Europe/Paris",
+      "facing_azimuth_deg": 215.0
+    },
+    "sync_real_time": true,
+    "weather_poll_interval_min": 20,
+    "wind_playback_rate_range": [
+      0.6,
+      1.5
+    ],
+    "glass_rain_layer": {
+      "enabled": true,
+      "z_base": -0.01,
+      "render_order": 35
+    }
+  },
+  "layers": [
+    {
+      "id": "L1",
+      "type": "video_opaque",
+      "src": "layers/L1_sky.mp4",
+      "z_base": -7.5,
+      "mesh_segments": [
+        1,
+        1
+      ],
+      "depth_scale": 0.0,
+      "render_order": 10
+    },
+    {
+      "id": "L2_far",
+      "type": "image_rgba",
+      "src": "layers/L2_far.png",
+      "depth_map": "layers/L2_far_depth.png",
+      "normal_map": "layers/L2_far_normal.png",
+      "emissive_map": "layers/L2_far_emissive.png",
+      "z_base": -3.8,
+      "mesh_segments": [
+        32,
+        24
+      ],
+      "depth_scale": 0.22,
+      "render_order": 18
+    },
+    {
+      "id": "L2_near",
+      "type": "image_rgba",
+      "src": "layers/L2_near.png",
+      "depth_map": "layers/L2_near_depth.png",
+      "normal_map": "layers/L2_near_normal.png",
+      "emissive_map": "layers/L2_near_emissive.png",
+      "z_base": -1.15,
+      "mesh_segments": [
+        48,
+        32
+      ],
+      "depth_scale": 0.18,
+      "render_order": 22
+    },
+    {
+      "id": "L3",
+      "type": "video_packed_3in1",
+      "src": "layers/L3_near_packed.mp4",
+      "alt_2in1_src": "layers/L3_near_2in1.mp4",
+      "depth_map": "layers/L3_depth.png",
+      "z_base": -0.35,
+      "mesh_segments": [
+        64,
+        64
+      ],
+      "depth_scale": 0.1,
+      "render_order": 30
+    }
+  ],
+  "particles": [
+    {
+      "preset": "rain_streaks",
+      "z_range": [
+        -1.8,
+        -0.22
+      ],
+      "count": 200,
+      "render_order": 25
+    }
+  ]
+}
