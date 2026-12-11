@@ -36,9 +36,53 @@ export function isEyeCovered(
   return true;
 }
 
+/** 計算正中心 (0, 0, z) 能被所有圖層蓋滿的最小安全眼距 minZ */
+function computeMinSafeZ(
+  screenHalfW: number,
+  screenHalfH: number,
+  layers: readonly LayerCoverage[],
+): number {
+  let minZ = 0.05;
+  for (const l of layers) {
+    const availW = l.halfWidth - l.margin;
+    const availH = l.halfHeight - l.margin;
+    // 需要 screenHalfW * (1 + d / ez) <= availW  =>  ez >= d * screenHalfW / (availW - screenHalfW)
+    if (availW <= screenHalfW) return Infinity;
+    if (availH <= screenHalfH) return Infinity;
+    const zW = (l.depth * screenHalfW) / (availW - screenHalfW);
+    const zH = (l.depth * screenHalfH) / (availH - screenHalfH);
+    minZ = Math.max(minZ, zW, zH);
+  }
+  return minZ;
+}
+
+/** 在指定眼距 ez 下，計算 x 與 y 各自獨立的最大不露邊偏移量 */
+function computeMaxXYAtZ(
+  ez: number,
+  screenHalfW: number,
+  screenHalfH: number,
+  layers: readonly LayerCoverage[],
+): { maxX: number; maxY: number } {
+  let maxX = Infinity;
+  let maxY = Infinity;
+  for (const l of layers) {
+    const s = (ez + l.depth) / ez;
+    const invK = ez / Math.max(l.depth, 1e-4);
+    const lx = (l.halfWidth - l.margin - screenHalfW * s) * invK;
+    const ly = (l.halfHeight - l.margin - screenHalfH * s) * invK;
+    maxX = Math.min(maxX, lx);
+    maxY = Math.min(maxY, ly);
+  }
+  return {
+    maxX: Math.max(0, maxX),
+    maxY: Math.max(0, maxY),
+  };
+}
+
 /**
- * 把目標人眼位置往中心拉回到「所有圖層都還蓋得住」的最遠處。
- * 在中心與目標的連線上二分搜尋，結果會停在邊緣不露出的位置。
+ * 三軸正交獨立約束（Exact Closed-Form）：
+ * - z、x、y 各自獨立 clamp，互不牽連；
+ * - 水平移到左右邊界時 y 與 z 嚴格不動，垂直移到上下邊界時 x 與 z 嚴格不動。
  */
 export function constrainEye(
   target: THREE.Vector3,
@@ -48,23 +92,20 @@ export function constrainEye(
   layers: readonly LayerCoverage[],
   out: THREE.Vector3,
 ): THREE.Vector3 {
-  if (layers.length === 0 || isEyeCovered(target, screenHalfW, screenHalfH, layers)) {
+  if (layers.length === 0) {
     return out.copy(target);
   }
-  if (!isEyeCovered(center, screenHalfW, screenHalfH, layers)) {
-    // 連中心都蓋不住（例如視窗比例太寬），只能停在中心
+  const minZ = computeMinSafeZ(screenHalfW, screenHalfH, layers);
+  if (!Number.isFinite(minZ)) {
     return out.copy(center);
   }
-  const probe = new THREE.Vector3();
-  let lo = 0;
-  let hi = 1;
-  for (let i = 0; i < 14; i++) {
-    const mid = (lo + hi) * 0.5;
-    probe.lerpVectors(center, target, mid);
-    if (isEyeCovered(probe, screenHalfW, screenHalfH, layers)) lo = mid;
-    else hi = mid;
-  }
-  return out.lerpVectors(center, target, lo);
+
+  const safeZ = Math.max(target.z, minZ);
+  const { maxX, maxY } = computeMaxXYAtZ(safeZ, screenHalfW, screenHalfH, layers);
+
+  const safeX = THREE.MathUtils.clamp(target.x, -maxX, maxX);
+  const safeY = THREE.MathUtils.clamp(target.y, -maxY, maxY);
+  return out.set(safeX, safeY, safeZ);
 }
 
 /** HUD 用：在預設距離下左右可移動的最大距離，以及最近可以靠到多近 */
@@ -74,12 +115,14 @@ export function measureSafeZone(
   screenHalfH: number,
   layers: readonly LayerCoverage[],
 ): { maxX: number; maxY: number; minZ: number } {
-  const out = new THREE.Vector3();
-  const far = 2;
-  constrainEye(new THREE.Vector3(far, center.y, center.z), center, screenHalfW, screenHalfH, layers, out);
-  const maxX = out.x;
-  constrainEye(new THREE.Vector3(center.x, far, center.z), center, screenHalfW, screenHalfH, layers, out);
-  const maxY = out.y;
-  constrainEye(new THREE.Vector3(center.x, center.y, 0.1), center, screenHalfW, screenHalfH, layers, out);
-  return { maxX, maxY, minZ: out.z };
+  if (layers.length === 0) {
+    return { maxX: 2, maxY: 2, minZ: 0.1 };
+  }
+  const minZ = computeMinSafeZ(screenHalfW, screenHalfH, layers);
+  if (!Number.isFinite(minZ)) {
+    return { maxX: 0, maxY: 0, minZ: center.z };
+  }
+  const safeCenterZ = Math.max(center.z, minZ);
+  const { maxX, maxY } = computeMaxXYAtZ(safeCenterZ, screenHalfW, screenHalfH, layers);
+  return { maxX, maxY, minZ };
 }

@@ -25,10 +25,10 @@ async function bootstrap(): Promise<void> {
 
   const player = new SpatialWindowPlayer(canvas);
   const params = new URLSearchParams(window.location.search);
-  // ?scene=<資料夾名稱> 或 #<資料夾名稱>；資料夾放在 public/scenes/ 底下。#london、#coastal 是內建場景的簡稱
-  const SCENE_ALIASES: Record<string, string> = { london: 'london_window_01', coastal: 'coastal_castle_01' };
+  // ?scene=<資料夾名稱> 或 #<資料夾名稱>；資料夾放在 public/scenes/ 底下。
+  const SCENE_ALIASES: Record<string, string> = { alishan: 'alishan_cypress_01' };
   const sceneFromUrl = (): string => {
-    const raw = params.get('scene') ?? (window.location.hash.slice(1) || 'coastal_castle_01');
+    const raw = params.get('scene') ?? (window.location.hash.slice(1) || 'alishan_cypress_01');
     return SCENE_ALIASES[raw] ?? raw;
   };
 

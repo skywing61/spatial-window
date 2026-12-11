@@ -45,8 +45,7 @@ export class DebugOverlay {
         <div class="hud-row">
           <span>場景切換</span>
           <div class="hud-btn-group">
-            <button class="hud-btn" data-scene="coastal_castle_01">海灣古堡 (4層)</button>
-            <button class="hud-btn" data-scene="london_window_01">倫敦</button>
+            <button class="hud-btn" data-scene="alishan_cypress_01">阿里山檜木雲海 (4層)</button>
           </div>
         </div>
         <div class="hud-row">
