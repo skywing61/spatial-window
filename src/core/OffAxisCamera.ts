@@ -19,7 +19,7 @@ export class OffAxisCamera {
     screenSizeM: [number, number],
     defaultEyePosM: [number, number, number],
     near = 0.05,
-    far = 50.0,
+    far = 1000.0,
   ) {
     this.baseScreenWidth = screenSizeM[0];
     this.baseScreenHeight = screenSizeM[1];
@@ -36,17 +36,18 @@ export class OffAxisCamera {
   }
 
   /**
-   * 視窗非 16:9 時，以 baseScreenHeight 為基準調整有效視錐寬度（或高度），
-   * 防止離軸影像被拉伸變形。
+   * 視窗比例跟實體窗戶不同時（例如手機直式），只顯示實體窗戶中央的一塊（cover 裁切），
+   * 不往外延伸。這樣中心視角一定蓋滿，各層邊緣也不會因為比例不同而露出。
    */
   public setViewportAspect(aspect: number): void {
     const baseAspect = this.baseScreenWidth / this.baseScreenHeight;
-    if (aspect >= baseAspect) {
-      this.screenHeight = this.baseScreenHeight;
-      this.screenWidth = this.baseScreenHeight * aspect;
-    } else {
+    const a = Math.max(aspect, 0.2);
+    if (a >= baseAspect) {
       this.screenWidth = this.baseScreenWidth;
-      this.screenHeight = this.baseScreenWidth / Math.max(aspect, 0.4);
+      this.screenHeight = this.baseScreenWidth / a;
+    } else {
+      this.screenHeight = this.baseScreenHeight;
+      this.screenWidth = this.baseScreenHeight * a;
     }
   }
 

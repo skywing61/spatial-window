@@ -5,7 +5,7 @@ export type EyeInputSource = 'pointer' | 'external' | 'center_lock' | 'auto_demo
 
 /**
  * 人眼座標輸入控制器。
- * 開發期提供滑鼠/觸控與滾輪模擬，並預留外部人眼追蹤座標注入接口。
+ * 開發期提供滑鼠／觸控與滾輪模擬：手機上單指拖曳移動視角，兩指捏合前後移動；並預留外部人眼追蹤座標注入接口。
  */
 export class EyeTrackerInput {
   public readonly defaultEye: THREE.Vector3;
@@ -19,12 +19,16 @@ export class EyeTrackerInput {
   private readonly maxZ: number;
   private readonly damping = 10.0;
   private isDragging = false;
+  /** 觸控：目前按著的手指，兩指時用捏合距離調整前後 */
+  private readonly touches = new Map<number, { x: number; y: number }>();
+  private pinchStartDist = 0;
+  private pinchStartZ = 0;
   private demoPhase = 0;
   private domElement: HTMLElement;
 
   private readonly onPointerMoveBound: (e: PointerEvent) => void;
   private readonly onPointerDownBound: (e: PointerEvent) => void;
-  private readonly onPointerUpBound: () => void;
+  private readonly onPointerUpBound: (e?: PointerEvent) => void;
   private readonly onWheelBound: (e: WheelEvent) => void;
   private readonly onKeyDownBound: (e: KeyboardEvent) => void;
 
@@ -54,11 +58,17 @@ export class EyeTrackerInput {
     domElement.addEventListener('pointermove', this.onPointerMoveBound);
     domElement.addEventListener('pointerdown', this.onPointerDownBound);
     window.addEventListener('pointerup', this.onPointerUpBound);
+    window.addEventListener('pointercancel', this.onPointerUpBound);
     domElement.addEventListener('wheel', this.onWheelBound, { passive: false });
     window.addEventListener('keydown', this.onKeyDownBound);
   }
 
   private handlePointerDown(e: PointerEvent): void {
+    if (e.pointerType === 'touch') {
+      e.preventDefault();
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.touches.size === 2) this.beginPinch();
+    }
     if (e.button === 0) {
       this.isDragging = true;
       if (this.source !== 'center_lock') {
@@ -68,11 +78,37 @@ export class EyeTrackerInput {
     }
   }
 
-  private handlePointerUp(): void {
+  private handlePointerUp(e?: PointerEvent): void {
+    if (e && e.pointerType === 'touch') {
+      this.touches.delete(e.pointerId);
+      if (this.touches.size >= 1) {
+        // 放開一指後，剩下那指繼續拖曳，不要跳動
+        if (this.touches.size === 2) this.beginPinch();
+        return;
+      }
+    }
     this.isDragging = false;
   }
 
+  private beginPinch(): void {
+    const [a, b] = Array.from(this.touches.values());
+    this.pinchStartDist = Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1);
+    this.pinchStartZ = this.targetEye.z;
+  }
+
   private handlePointerMove(e: PointerEvent): void {
+    if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.touches.size >= 2) {
+        // 兩指捏合：張開 = 靠近窗戶，捏合 = 退後
+        if (this.source === 'center_lock') return;
+        this.source = 'pointer';
+        const [a, b] = Array.from(this.touches.values());
+        const ratio = Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1) / this.pinchStartDist;
+        this.targetEye.z = THREE.MathUtils.clamp(this.pinchStartZ / ratio, this.minZ, this.maxZ);
+        return;
+      }
+    }
     if (this.source === 'center_lock' || this.source === 'external' || this.source === 'auto_demo') {
       if (!this.isDragging) return;
       this.source = 'pointer';
@@ -155,6 +191,7 @@ export class EyeTrackerInput {
     this.domElement.removeEventListener('pointermove', this.onPointerMoveBound);
     this.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
     window.removeEventListener('pointerup', this.onPointerUpBound);
+    window.removeEventListener('pointercancel', this.onPointerUpBound);
     this.domElement.removeEventListener('wheel', this.onWheelBound);
     window.removeEventListener('keydown', this.onKeyDownBound);
   }
