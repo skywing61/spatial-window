@@ -130,7 +130,7 @@ export class SpatialWindowPlayer {
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(1);
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.layoutCanvas();
     this.renderer.sortObjects = true;
     this.renderer.autoClear = true;
     // 畫面輸出為 sRGB；自訂 shader 內部已手動做 sRGB ⇄ 線性轉換
@@ -164,6 +164,7 @@ export class SpatialWindowPlayer {
       this.config.screen_physical_size_m,
       this.config.default_eye_pos_m,
     );
+    this.layoutCanvas();
     this.eyeInput = new EyeTrackerInput(
       this.canvas,
       this.config.default_eye_pos_m,
@@ -916,9 +917,31 @@ export class SpatialWindowPlayer {
 
   private handleResize(): void {
     this.renderer.setPixelRatio(1);
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
-    this.offAxisCamera?.setViewportAspect(window.innerWidth / Math.max(window.innerHeight, 1));
+    this.layoutCanvas();
     this.rebuildCoverage();
+  }
+
+  /**
+   * 決定畫布大小。橫式畫面填滿（比例不同時裁切窗景中央）；
+   * 直式畫面（例如手機直拿）改成把整個窗戶等比縮進來、上下留黑邊，
+   * 這樣窗角的近景常春藤也看得到，遠近層的視差才看得出來。
+   */
+  private layoutCanvas(): void {
+    const vw = window.innerWidth;
+    const vh = Math.max(window.innerHeight, 1);
+    const [sw, sh] = this.config?.screen_physical_size_m ?? [16, 9];
+    const windowAspect = sw / sh;
+    let w = vw;
+    let h = vh;
+    if (vw / vh < 1) {
+      h = Math.min(vh, Math.round(vw / windowAspect));
+    }
+    const style = this.canvas.style;
+    style.width = `${w}px`;
+    style.height = `${h}px`;
+    style.marginTop = h < vh ? `${Math.round((vh - h) / 2)}px` : '0px';
+    this.renderer.setSize(w, h, false);
+    this.offAxisCamera?.setViewportAspect(w / h);
   }
 
   private clearSceneObjects(): void {

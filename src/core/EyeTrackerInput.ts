@@ -25,6 +25,8 @@ export class EyeTrackerInput {
   private pinchStartZ = 0;
   private demoPhase = 0;
   private domElement: HTMLElement;
+  /** 接收觸控／滑鼠事件的元素：畫布的外層，直式上下黑邊也能拖 */
+  private eventTarget: HTMLElement;
 
   private readonly onPointerMoveBound: (e: PointerEvent) => void;
   private readonly onPointerDownBound: (e: PointerEvent) => void;
@@ -39,6 +41,7 @@ export class EyeTrackerInput {
     viewingZone?: ViewingZoneConfig,
   ) {
     this.domElement = domElement;
+    this.eventTarget = domElement.parentElement ?? domElement;
     this.defaultEye = new THREE.Vector3(...defaultEyePosM);
     this.targetEye = this.defaultEye.clone();
     this.currentEye = this.defaultEye.clone();
@@ -55,15 +58,17 @@ export class EyeTrackerInput {
     this.onWheelBound = this.handleWheel.bind(this);
     this.onKeyDownBound = this.handleKeyDown.bind(this);
 
-    domElement.addEventListener('pointermove', this.onPointerMoveBound);
-    domElement.addEventListener('pointerdown', this.onPointerDownBound);
+    this.eventTarget.addEventListener('pointermove', this.onPointerMoveBound);
+    this.eventTarget.addEventListener('pointerdown', this.onPointerDownBound);
     window.addEventListener('pointerup', this.onPointerUpBound);
     window.addEventListener('pointercancel', this.onPointerUpBound);
-    domElement.addEventListener('wheel', this.onWheelBound, { passive: false });
+    this.eventTarget.addEventListener('wheel', this.onWheelBound, { passive: false });
     window.addEventListener('keydown', this.onKeyDownBound);
   }
 
   private handlePointerDown(e: PointerEvent): void {
+    // 點在偵錯面板上的不算拖曳
+    if (e.target instanceof Element && e.target.closest('.hud')) return;
     if (e.pointerType === 'touch') {
       e.preventDefault();
       this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -188,11 +193,11 @@ export class EyeTrackerInput {
   }
 
   public dispose(): void {
-    this.domElement.removeEventListener('pointermove', this.onPointerMoveBound);
-    this.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
+    this.eventTarget.removeEventListener('pointermove', this.onPointerMoveBound);
+    this.eventTarget.removeEventListener('pointerdown', this.onPointerDownBound);
     window.removeEventListener('pointerup', this.onPointerUpBound);
     window.removeEventListener('pointercancel', this.onPointerUpBound);
-    this.domElement.removeEventListener('wheel', this.onWheelBound);
+    this.eventTarget.removeEventListener('wheel', this.onWheelBound);
     window.removeEventListener('keydown', this.onKeyDownBound);
   }
 }

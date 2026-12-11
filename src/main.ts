@@ -34,7 +34,6 @@ async function bootstrap(): Promise<void> {
 
   await player.loadScene(`./scenes/${sceneFromUrl()}/scene_config.json`);
   new DebugOverlay(hudEl, player);
-  showPortraitHint();
   window.addEventListener('hashchange', () => {
     if (!params.get('scene')) window.location.reload();
   });
@@ -60,25 +59,3 @@ bootstrap().catch((err) => {
   }
 });
 
-/**
- * 手機直式時，畫面只容得下 16:9 窗景中央的一條，貼在窗框角落的前景（常春藤）會被裁掉，
- * 只剩遠方城市和天空，看起來就像一張圖在滑。提示使用者把手機橫放。
- */
-function showPortraitHint(): void {
-  const isPortraitTouch = () =>
-    window.innerHeight > window.innerWidth * 1.1 && matchMedia('(pointer: coarse)').matches;
-  if (!isPortraitTouch()) return;
-  const tip = document.createElement('div');
-  tip.className = 'portrait-tip';
-  tip.textContent = '把手機橫放，可以看到完整窗景，近處常春藤和遠方城市的視差也會比較明顯。單指拖曳移動視角。';
-  tip.addEventListener('click', () => tip.remove());
-  document.body.appendChild(tip);
-  const hideIfLandscape = () => {
-    if (!isPortraitTouch()) {
-      tip.remove();
-      window.removeEventListener('resize', hideIfLandscape);
-    }
-  };
-  window.addEventListener('resize', hideIfLandscape);
-  window.setTimeout(() => tip.remove(), 9000);
-}
