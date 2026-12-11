@@ -24,6 +24,13 @@ export interface EnvironmentFrameState {
   sunScreenPos: THREE.Vector2;
   sunGlowStrength: number;
   nightFactor: number; // 0..1
+  goldenFactor: number; // 0..1 晨昏霞光權重
+  /** 白天調色（線性倍率）：正午為白色，晨昏略暖 */
+  dayTint: THREE.Color;
+  /** 夜間壓暗倍率（線性） */
+  nightTint: THREE.Color;
+  /** 目前用哪個時鐘：viewer_clock / scene_clock / fixed / override */
+  timeSourceLabel: string;
   zenithColor: THREE.Color;
   horizonColor: THREE.Color;
   glowColor: THREE.Color;
@@ -100,6 +107,10 @@ export class EnvironmentController {
       sunScreenPos: new THREE.Vector2(0.5, 0.72),
       sunGlowStrength: 0.25,
       nightFactor: 0.0,
+      goldenFactor: 0.0,
+      dayTint: new THREE.Color(1, 1, 1),
+      nightTint: new THREE.Color().setRGB(0.07, 0.09, 0.15),
+      timeSourceLabel: 'viewer_clock',
       zenithColor: new THREE.Color('#2c6bb8'),
       horizonColor: new THREE.Color('#bdd9f2'),
       glowColor: new THREE.Color('#ffaa64'),
@@ -277,20 +288,37 @@ export class EnvironmentController {
     const curMin = Number(parts.minute);
     const currentLocalHour = curHour + curMin / 60;
 
-    if (this.timeOverrideHour === null) {
+    // 決定要顯示場景地點的「幾點鐘」
+    const source = this.cfg.time_source ?? 'viewer_clock';
+    let targetHour: number | null = null;
+    if (this.timeOverrideHour !== null) {
+      targetHour = this.timeOverrideHour;
+      this.state.timeSourceLabel = 'override';
+    } else if (source === 'fixed') {
+      targetHour = THREE.MathUtils.clamp(this.cfg.fixed_hour ?? 12, 0, 24);
+      this.state.timeSourceLabel = 'fixed';
+    } else if (source === 'viewer_clock') {
+      // 觀看者房間的時刻：台灣下午 3 點 → 窗外也是場景地點的下午 3 點
+      targetHour = now.getHours() + now.getMinutes() / 60;
+      this.state.timeSourceLabel = 'viewer_clock';
+    } else {
+      this.state.timeSourceLabel = 'scene_clock';
+    }
+
+    if (targetHour === null) {
       const hh = String(curHour).padStart(2, '0');
       const mm = String(curMin).padStart(2, '0');
       return { utcDate: now, localHour: currentLocalHour, label: `${hh}:${mm}` };
     }
 
     // 依目標時區時間差平移 UTC 時間戳，確保 suncalc 對應正確跨時區太陽位置
-    const deltaHours = this.timeOverrideHour - currentLocalHour;
+    const deltaHours = targetHour - currentLocalHour;
     const shifted = new Date(now.getTime() + deltaHours * 3600 * 1000);
-    const h = Math.floor(this.timeOverrideHour) % 24;
-    const m = Math.floor((this.timeOverrideHour - Math.floor(this.timeOverrideHour)) * 60);
+    const h = Math.floor(targetHour) % 24;
+    const m = Math.floor((targetHour - Math.floor(targetHour)) * 60);
     return {
       utcDate: shifted,
-      localHour: this.timeOverrideHour,
+      localHour: targetHour,
       label: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
     };
   }
@@ -359,6 +387,10 @@ export class EnvironmentController {
       .lerp(new THREE.Color('#a37b6c'), goldenFactor * 0.35);
 
     this.state.fogColor.copy(this.state.horizonColor).lerp(this.state.ambientColor, 0.35);
+
+    // 照片調色：正午原色，晨昏略暖，夜間壓暗（線性倍率）
+    this.state.dayTint.setRGB(1, 1, 1).lerp(new THREE.Color().setRGB(1.0, 0.8, 0.62), goldenFactor * 0.45);
+    this.state.goldenFactor = goldenFactor;
 
     // 天氣連動
     const w = this.getEffectiveWeather();

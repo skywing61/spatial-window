@@ -160,6 +160,11 @@ export class DebugOverlay {
       const collapsed = this.container.classList.toggle('collapsed');
       toggleBtn.textContent = collapsed ? '展開' : '收合';
     });
+    // 手機等窄螢幕預設收合，面板才不會蓋住大半個窗景、擋住手指拖曳
+    if (window.innerWidth < 700) {
+      this.container.classList.add('collapsed');
+      toggleBtn.textContent = '展開';
+    }
 
     // 場景切換
     const currentScene = this.player.getStats().sceneId;
@@ -205,9 +210,9 @@ export class DebugOverlay {
     resetBtn.addEventListener('click', () => this.player.resetEye());
 
     const demoBtn = this.container.querySelector('[data-action="auto-demo"]') as HTMLButtonElement;
-    let demoOn = false;
     demoBtn.addEventListener('click', () => {
-      demoOn = !demoOn;
+      // 以實際狀態為準：手指或滑鼠拖曳會接手並停掉自動擺頭
+      const demoOn = this.player.getStats().eyeSource !== 'auto_demo';
       this.player.setAutoDemo(demoOn);
       demoBtn.classList.toggle('active', demoOn);
       demoBtn.textContent = demoOn ? '停止擺頭' : '自動擺頭';
@@ -281,9 +286,24 @@ export class DebugOverlay {
     const s = this.player.getStats();
     const env = s.env;
     this.fpsBadge.textContent = `${s.fps} FPS`;
-    this.eyeReadout.textContent = `${s.eye.x.toFixed(2)}, ${s.eye.y.toFixed(2)}, ${s.eye.z.toFixed(2)}`;
+    const demoBtn = this.container.querySelector<HTMLButtonElement>('[data-action="auto-demo"]');
+    if (demoBtn) {
+      const on = s.eyeSource === 'auto_demo';
+      demoBtn.classList.toggle('active', on);
+      demoBtn.textContent = on ? '停止擺頭' : '自動擺頭';
+    }
+    this.eyeReadout.textContent =
+      `${s.eye.x.toFixed(2)}, ${s.eye.y.toFixed(2)}, ${s.eye.z.toFixed(2)}` +
+      (s.eyeClamped ? ' · 已到邊界' : '') +
+      ` · 安全 ±${Math.round(s.safeZone.maxX * 100)}/±${Math.round(s.safeZone.maxY * 100)} cm，最近 ${Math.round(s.safeZone.minZ * 100)} cm`;
     this.gpuReadout.textContent = `${s.drawCalls} calls · ${s.triangles} tris`;
-    this.envLocReadout.textContent = `${env.locationName} · ${env.localTimeLabel}`;
+    const clockLabel: Record<string, string> = {
+      viewer_clock: '跟你的時鐘',
+      scene_clock: '當地時間',
+      fixed: '固定',
+      override: '手動',
+    };
+    this.envLocReadout.textContent = `${env.locationName} · ${env.localTimeLabel}（${clockLabel[env.timeSourceLabel] ?? env.timeSourceLabel}）`;
     this.envSunReadout.textContent = `仰角 ${env.sunAltitudeDeg.toFixed(1)}° · 夜 ${Math.round(env.nightFactor * 100)}%`;
     this.envWeatherReadout.textContent = `雲 ${Math.round(env.weather.cloudCover)}% · 雨 ${env.weather.precipitation.toFixed(1)} · ${env.windPlaybackRate.toFixed(2)}×`;
 

@@ -1,8 +1,22 @@
 {
   "scene_id": "london_window_01",
   "overscan_ratio": 1.25,
-  "screen_physical_size_m": [0.95, 0.53],
-  "default_eye_pos_m": [0.0, 0.0, 0.95],
+  "content_zoom": 1.2,
+  "screen_physical_size_m": [
+    0.95,
+    0.53
+  ],
+  "default_eye_pos_m": [
+    0.0,
+    0.0,
+    0.95
+  ],
+  "viewing_zone": {
+    "x_m": 0.35,
+    "y_m": 0.2,
+    "z_min_m": 0.6,
+    "z_max_m": 1.8
+  },
   "environment": {
     "location_mode": "scene",
     "location": {
@@ -13,8 +27,12 @@
       "facing_azimuth_deg": 240
     },
     "sync_real_time": true,
+    "time_source": "viewer_clock",
     "weather_poll_interval_min": 20,
-    "wind_playback_rate_range": [0.6, 1.5],
+    "wind_playback_rate_range": [
+      0.6,
+      1.5
+    ],
     "glass_rain_layer": {
       "enabled": true,
       "z_base": -0.01,
@@ -26,40 +44,43 @@
       "id": "L1",
       "type": "video_opaque",
       "src": "layers/L1_sky.mp4",
-      "z_base": -6.0,
-      "mesh_segments": [1, 1],
-      "depth_scale": 0.0,
+      "z_base": -40.0,
       "render_order": 10
     },
     {
       "id": "L2",
-      "type": "image_rgba",
+      "type": "image_plane",
       "src": "layers/L2_mid.png",
-      "depth_map": "layers/L2_depth.png",
-      "normal_map": "layers/L2_normal.png",
       "emissive_map": "layers/L2_emissive.png",
-      "z_base": -2.2,
-      "mesh_segments": [128, 72],
-      "depth_scale": 1.85,
+      "z_base": -4.0,
       "render_order": 20
     },
     {
       "id": "L3",
-      "type": "video_packed_3in1",
-      "src": "layers/L3_near_packed.mp4",
-      "alt_2in1_src": "layers/L3_near_2in1.mp4",
-      "depth_map": "layers/L3_depth.png",
-      "z_base": -0.42,
-      "mesh_segments": [64, 64],
-      "depth_scale": 0.35,
-      "render_order": 30
+      "type": "image_plane",
+      "src": "layers/L3_ivy.png",
+      "z_base": -0.3,
+      "overlay": true,
+      "render_order": 30,
+      "motion": {
+        "sway": 0.006,
+        "rot_deg": 0.25,
+        "pivot": [
+          0.5,
+          1.0
+        ],
+        "period_s": 7.0
+      }
     }
   ],
   "particles": [
     {
       "preset": "rain_streaks",
-      "z_range": [-1.6, -0.25],
-      "count": 200,
+      "z_range": [
+        -3.0,
+        -0.5
+      ],
+      "count": 260,
       "render_order": 25
     }
   ]
