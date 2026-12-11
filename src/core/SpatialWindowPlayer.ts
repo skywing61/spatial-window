@@ -241,6 +241,8 @@ export class SpatialWindowPlayer {
   }
 
   private computeEffectiveOverscan(cfg: SceneLayerConfig): number {
+    // 窗邊裝飾層：不跟著 content_zoom 放大，否則角落的植物會被推到畫面外
+    if (cfg.overlay) return cfg.overscan ?? 1.15;
     const zoom = Math.max(this.config.content_zoom ?? 1, 1);
     const base =
       cfg.overscan ??
@@ -341,7 +343,7 @@ export class SpatialWindowPlayer {
       baseWidth: size.width,
       baseHeight: size.height,
       motionMarginRatio,
-      coversWindow: true,
+      coversWindow: !cfg.overlay,
     };
   }
 

@@ -52,7 +52,7 @@
       "type": "image_plane",
       "src": "layers/L2_far.png",
       "emissive_map": "layers/L2_far_emissive.png",
-      "z_base": -30.0,
+      "z_base": -12.0,
       "render_order": 18
     },
     {
@@ -60,7 +60,7 @@
       "type": "image_plane",
       "src": "layers/L2_near.png",
       "emissive_map": "layers/L2_near_emissive.png",
-      "z_base": -8.0,
+      "z_base": -3.0,
       "render_order": 22
     },
     {
@@ -68,6 +68,7 @@
       "type": "image_plane",
       "src": "layers/L3_ivy.png",
       "z_base": -0.3,
+      "overlay": true,
       "render_order": 30,
       "motion": {
         "sway": 0.006,

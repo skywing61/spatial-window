@@ -76,6 +76,11 @@ export interface SceneLayerConfig {
   mesh_segments?: [number, number];
   depth_scale?: number;
   render_order: number;
+  /**
+   * 窗邊裝飾層（例如貼著窗框垂掛的植物）：大小不乘 content_zoom，也不參與露邊檢查，
+   * 這樣放在畫面角落的內容在中心視角就看得到。預設 overscan 1.15。
+   */
+  overlay?: boolean;
   /** 這張圖相對於「中心視角看到的窗戶畫面」多畫了多少（1.0 = 剛好等於窗戶）。未填則用場景的 overscan_ratio */
   overscan?: number;
   /** 圖層不透明度，預設 1 */

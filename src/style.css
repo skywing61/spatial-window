@@ -140,3 +140,18 @@ body,
   font-size: 11px;
   color: #8fa3b8;
 }
+
+.portrait-tip {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 64px;
+  z-index: 120;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(10, 14, 22, 0.86);
+  color: #e8eef5;
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: center;
+}

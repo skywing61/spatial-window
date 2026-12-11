@@ -91,16 +91,18 @@ public/scenes/my_scene/
   "layer_source": { "format": "banana3", "path": "banana3/scene_config.json", "near_depth_m": 0.35, "far_depth_m": 30 },
   "environment": { "...": "同現有場景", "time_source": "viewer_clock" },
   "layers": [
-    { "id": "L2", "type": "image_plane", "src": "layers/city.png", "z_base": -12, "render_order": 20 },
+    { "id": "L2", "type": "image_plane", "src": "layers/city.png", "z_base": -4, "render_order": 20 },
     { "id": "L3", "type": "image_plane", "src": "layers/ivy.png", "z_base": -0.3, "render_order": 30,
-      "motion": { "sway": 0.006, "pivot": [0.5, 1.0], "period_s": 7 } }
+      "overlay": true, "motion": { "sway": 0.006, "pivot": [0.5, 1.0], "period_s": 7 } }
   ]
 }
 ```
 
 ### 深度與邊緣怎麼抓
 
-- **深度用真實距離**：天空 40 m 以上、城市或海岸 10–30 m、窗外近景植物 0.2–0.5 m。深度越接近真實，頭動時的視差越自然；舊版把整個城市壓在 1.3–2.9 m，所以視差誇張。
+- **深度怎麼抓**：天空 40 m 以上；主要景物放 3–5 m（倫敦城市 4 m、海灣古堡 3 m、海岸 12 m）；窗外近景植物 0.2–0.5 m。真實距離（城市 10–30 m）在頭只移動 20–30 cm 時幾乎沒有層間位移，看起來會像整張圖在滑；舊版把整個城市壓在 1.3–2.9 m 又用深度網格拉扯，則是太誇張。分層越多（例如 Nano Banana 3 把前景建築、河、遠方天際線拆開），層間視差越明顯。
+- **窗邊裝飾層**：貼著窗框的前景（例如垂掛的常春藤）加 `"overlay": true`，它不會跟著 `content_zoom` 放大，也不參與露邊檢查，角落的植物在中心視角就看得到，是最明顯的視差來源。
+- **手機直式**：16:9 的窗景只會顯示中央一條，角落的前景會被裁掉，建議橫放手機看。
 - **邊緣**：遠層需要比畫面更寬的圖。`overscan_ratio`（每層，或 `layers[].overscan`）× `content_zoom` 決定能左右移動多少；以 0.95 m 寬螢幕、眼睛距離 95 cm 為例，1.25 × 1.2 約可左右移動 ±25 cm，1.25 × 1.0 約 ±13 cm。最好的做法是產圖時就把遠景往外擴（outpaint）到比 16:9 更寬，再把 `content_zoom` 調回 1.0。
 - **透明邊**：直接用 Nano Banana 3 的原生透明 PNG，不要用洋紅底去背。若手上只有洋紅底的圖，可先用 `scripts/unmix_chroma_layer.py` 轉成透明 PNG（過渡用，JPG 本身的紫邊無法完全去掉）。
 - **動態**：每層只動自己（`motion.bob_x / bob_y / rot_deg / sway / pivot / period_s`），不再對整張圖做波浪扭曲。垂掛植物用 `sway` 加 `pivot: [0.5, 1.0]`（上緣不動、越往下擺越多）。
