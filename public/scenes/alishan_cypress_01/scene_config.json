@@ -48,6 +48,10 @@
       "id": "L3",
       "type": "image_plane",
       "src": "layers/L3.png",
+      "depth_map": "layers/L3_depth.png",
+      "normal_map": "layers/L3_normal.png",
+      "mesh_segments": [96, 54],
+      "depth_scale": 1.8,
       "z_base": -3.2,
       "render_order": 24
     },
@@ -55,6 +59,10 @@
       "id": "L4",
       "type": "image_plane",
       "src": "layers/L4.png",
+      "depth_map": "layers/L4_depth.png",
+      "normal_map": "layers/L4_normal.png",
+      "mesh_segments": [128, 72],
+      "depth_scale": 1.25,
       "z_base": -1.1,
       "render_order": 30,
       "motion": {
@@ -64,14 +72,6 @@
         "period_s": 8.5,
         "phase": 0.8
       }
-    }
-  ],
-  "particles": [
-    {
-      "preset": "rain_streaks",
-      "z_range": [-3.0, -0.5],
-      "count": 260,
-      "render_order": 27
     }
   ]
 }

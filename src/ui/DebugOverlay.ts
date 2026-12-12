@@ -1,4 +1,3 @@
-import type { WeatherOverridePreset } from '../core/EnvironmentController';
 import type { DebugViewMode, SpatialWindowPlayer } from '../core/SpatialWindowPlayer';
 
 /**
@@ -18,7 +17,6 @@ export class DebugOverlay {
   private gpuReadout!: HTMLElement;
   private envLocReadout!: HTMLElement;
   private envSunReadout!: HTMLElement;
-  private envWeatherReadout!: HTMLElement;
   private timeSlider!: HTMLInputElement;
   private timeVal!: HTMLElement;
   private liveTimeBtn!: HTMLButtonElement;
@@ -57,10 +55,6 @@ export class DebugOverlay {
           <span class="hud-mono" data-role="env-sun">--</span>
         </div>
         <div class="hud-row">
-          <span>天氣 / 風速</span>
-          <span class="hud-mono" data-role="env-weather">--</span>
-        </div>
-        <div class="hud-row">
           <span>人眼座標 (m)</span>
           <span class="hud-mono" data-role="eye">0.00, 0.00, 1.20</span>
         </div>
@@ -78,17 +72,6 @@ export class DebugOverlay {
         <div class="hud-row">
           <input class="hud-slider" type="range" min="0" max="24" step="0.25" value="12" data-input="time" />
           <span class="hud-mono" data-role="time-val">12:00</span>
-        </div>
-
-        <div class="hud-row">
-          <span>天氣覆寫</span>
-          <div class="hud-btn-group">
-            <button class="hud-btn active" data-weather="live">即時</button>
-            <button class="hud-btn" data-weather="clear">晴</button>
-            <button class="hud-btn" data-weather="cloudy">雲</button>
-            <button class="hud-btn" data-weather="rain">雨</button>
-            <button class="hud-btn" data-weather="storm">暴雨</button>
-          </div>
         </div>
 
         <div class="hud-divider"></div>
@@ -111,9 +94,15 @@ export class DebugOverlay {
         </div>
 
         <div class="hud-row">
-          <span>深度倍率</span>
+          <span>層間深度</span>
           <input class="hud-slider" type="range" min="0" max="2" step="0.05" value="1" data-input="depth" />
           <span class="hud-mono" data-role="depth-val">1.00×</span>
+        </div>
+
+        <div class="hud-row">
+          <span>Mesh 浮雕</span>
+          <input class="hud-slider" type="range" min="0" max="3" step="0.1" value="1" data-input="relief" />
+          <span class="hud-mono" data-role="relief-val">1.00×</span>
         </div>
 
         <div class="hud-row">
@@ -129,8 +118,7 @@ export class DebugOverlay {
         <div class="hud-row">
           <span>圖層開關</span>
           <div class="hud-btn-group">
-            <button class="hud-btn active" data-toggle="particles">夾層粒子</button>
-            <button class="hud-btn active" data-toggle="rain">玻璃雨滴</button>
+            <button class="hud-btn" data-toggle="wireframe">Mesh線框</button>
             <button class="hud-btn" data-toggle="frame">假窗框(PC)</button>
             <button class="hud-btn active" data-toggle="mullions">窗欞</button>
           </div>
@@ -147,7 +135,6 @@ export class DebugOverlay {
     this.gpuReadout = this.container.querySelector('[data-role="gpu"]')!;
     this.envLocReadout = this.container.querySelector('[data-role="env-loc"]')!;
     this.envSunReadout = this.container.querySelector('[data-role="env-sun"]')!;
-    this.envWeatherReadout = this.container.querySelector('[data-role="env-weather"]')!;
     this.timeSlider = this.container.querySelector('[data-input="time"]') as HTMLInputElement;
     this.timeVal = this.container.querySelector('[data-role="time-val"]')!;
     this.liveTimeBtn = this.container.querySelector('[data-action="live-time"]') as HTMLButtonElement;
@@ -192,19 +179,6 @@ export class DebugOverlay {
       this.refreshStats();
     });
 
-    // 天氣強制覆寫
-    const weatherBtns = Array.from(
-      this.container.querySelectorAll<HTMLButtonElement>('[data-weather]'),
-    );
-    for (const btn of weatherBtns) {
-      btn.addEventListener('click', () => {
-        const preset = btn.dataset.weather as WeatherOverridePreset;
-        this.player.setWeatherOverride(preset);
-        for (const b of weatherBtns) b.classList.toggle('active', b === btn);
-        this.refreshStats();
-      });
-    }
-
     const resetBtn = this.container.querySelector('[data-action="reset-eye"]') as HTMLButtonElement;
     resetBtn.addEventListener('click', () => this.player.resetEye());
 
@@ -243,6 +217,14 @@ export class DebugOverlay {
       depthVal.textContent = `${v.toFixed(2)}×`;
     });
 
+    const reliefSlider = this.container.querySelector('[data-input="relief"]') as HTMLInputElement;
+    const reliefVal = this.container.querySelector('[data-role="relief-val"]')!;
+    reliefSlider.addEventListener('input', () => {
+      const v = Number(reliefSlider.value);
+      this.player.setMeshReliefMultiplier(v);
+      reliefVal.textContent = `${v.toFixed(2)}×`;
+    });
+
     const viewBtns = Array.from(this.container.querySelectorAll<HTMLButtonElement>('[data-view]'));
     for (const btn of viewBtns) {
       btn.addEventListener('click', () => {
@@ -252,18 +234,11 @@ export class DebugOverlay {
       });
     }
 
-    const partBtn = this.container.querySelector('[data-toggle="particles"]') as HTMLButtonElement;
-    partBtn.addEventListener('click', () => {
-      const next = !this.player.isParticlesVisible();
-      this.player.setParticlesVisible(next);
-      partBtn.classList.toggle('active', next);
-    });
-
-    const rainBtn = this.container.querySelector('[data-toggle="rain"]') as HTMLButtonElement;
-    rainBtn.addEventListener('click', () => {
-      const next = !this.player.isGlassRainVisible();
-      this.player.setGlassRainVisible(next);
-      rainBtn.classList.toggle('active', next);
+    const wireBtn = this.container.querySelector('[data-toggle="wireframe"]') as HTMLButtonElement;
+    wireBtn.addEventListener('click', () => {
+      const next = !this.player.isWireframeVisible();
+      this.player.setWireframeVisible(next);
+      wireBtn.classList.toggle('active', next);
     });
 
     const frameBtn = this.container.querySelector('[data-toggle="frame"]') as HTMLButtonElement;
@@ -304,7 +279,6 @@ export class DebugOverlay {
     };
     this.envLocReadout.textContent = `${env.locationName} · ${env.localTimeLabel}（${clockLabel[env.timeSourceLabel] ?? env.timeSourceLabel}）`;
     this.envSunReadout.textContent = `仰角 ${env.sunAltitudeDeg.toFixed(1)}° · 夜 ${Math.round(env.nightFactor * 100)}%`;
-    this.envWeatherReadout.textContent = `雲 ${Math.round(env.weather.cloudCover)}% · 雨 ${env.weather.precipitation.toFixed(1)} · ${env.windPlaybackRate.toFixed(2)}×`;
 
     if (env.timeOverrideHour === null) {
       this.timeSlider.value = env.localHour.toFixed(2);

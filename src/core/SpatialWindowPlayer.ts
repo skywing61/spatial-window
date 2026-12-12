@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import type { SceneConfig, SceneLayerConfig, SceneParticleConfig } from '../types/sceneConfig';
+import type { SceneConfig, SceneLayerConfig } from '../types/sceneConfig';
 import { OffAxisCamera } from './OffAxisCamera';
 import { EyeTrackerInput } from './EyeTrackerInput';
 import { createWindowFrameMesh } from './WindowFrameMesh';
 import { createSkyBackdropMesh } from '../shaders/skyShader';
-import { createGlassRainMesh } from '../shaders/glassRainShader';
 import {
   EnvironmentController,
   type EnvironmentFrameState,
@@ -35,14 +34,6 @@ export interface LayerRuntime {
   motionMarginRatio: number;
   /** 這層是否要算進「邊緣不能露出」的檢查 */
   coversWindow: boolean;
-}
-
-interface ParticleRuntime {
-  config: SceneParticleConfig;
-  points: THREE.Points;
-  velocities: Float32Array;
-  boundsX: number;
-  boundsY: number;
 }
 
 export type DebugViewMode = 0 | 1 | 2 | 3;
@@ -81,10 +72,8 @@ export class SpatialWindowPlayer {
   private sceneBaseUrl = '';
 
   private skyMesh!: THREE.Mesh;
-  private glassRainMesh?: THREE.Mesh;
   private windowFrameGroup?: THREE.Group;
   private layers: LayerRuntime[] = [];
-  private particles: ParticleRuntime[] = [];
   private fallbackTexture: THREE.DataTexture;
 
   private rafId = 0;
@@ -97,14 +86,14 @@ export class SpatialWindowPlayer {
 
   // 即時調校狀態
   private depthMultiplier = 1.0;
+  private meshReliefMultiplier = 1.0;
+  private wireframeEnabled = false;
   private debugView: DebugViewMode = 0;
   private l3Mode: '3in1' | '2in1' = '3in1';
   private coverage: LayerCoverage[] = [];
   private safeZone = { maxX: 0, maxY: 0, minZ: 0 };
   private readonly constrainedEye = new THREE.Vector3();
   private eyeClamped = false;
-  private particlesEnabled = true;
-  private glassRainEnabled = true;
   private frameVisible = false;
 
   private readonly onResizeBound: () => void;
@@ -184,28 +173,7 @@ export class SpatialWindowPlayer {
       this.scene.add(runtime.mesh);
     }
 
-    // 4. 夾層 3D 粒子系統（depthWrite: false）
-    if (this.config.particles) {
-      for (const pCfg of this.config.particles) {
-        const pRuntime = this.createParticles(pCfg);
-        this.particles.push(pRuntime);
-        this.scene.add(pRuntime.points);
-      }
-    }
-
-    // 5. Z = -0.01 玻璃雨滴層（renderOrder: 35, depthWrite: false）
-    const rainCfg = this.config.environment?.glass_rain_layer;
-    if (!rainCfg || rainCfg.enabled) {
-      this.glassRainMesh = createGlassRainMesh(
-        this.config.screen_physical_size_m[0],
-        this.config.screen_physical_size_m[1],
-        rainCfg?.z_base ?? -0.01,
-        rainCfg?.render_order ?? 35,
-      );
-      this.scene.add(this.glassRainMesh);
-    }
-
-    // 6. Z = 0 實心 3D 窗框內壁（實體產品已有真窗框，預設隱藏，僅供 PC 開發測試開關）
+    // 4. Z = 0 實心 3D 窗框內壁（實體產品已有真窗框，預設隱藏，僅供 PC 開發測試開關）
     this.windowFrameGroup = createWindowFrameMesh(
       this.config.screen_physical_size_m[0],
       this.config.screen_physical_size_m[1],
@@ -260,14 +228,24 @@ export class SpatialWindowPlayer {
     const size = this.offAxisCamera.computeLayerWorldSize(cfg.z_base, overscan);
     const m = cfg.motion ?? {};
     const sway = m.sway ?? 0;
+    const hasDepth = Boolean(cfg.depth_map);
+    const depthScale = cfg.depth_scale ?? 0;
     const [segX, segY] = cfg.mesh_segments && (cfg.mesh_segments[0] > 1 || cfg.mesh_segments[1] > 1)
       ? cfg.mesh_segments
-      : sway !== 0
-        ? [24, 24]
-        : [1, 1];
+      : hasDepth
+        ? [96, 54]
+        : sway !== 0
+          ? [24, 24]
+          : [1, 1];
     const geom = new THREE.PlaneGeometry(size.width, size.height, segX, segY);
 
     const mainTex = await this.loadImageTexture(this.resolveAsset(cfg.src), true);
+    const depthTex = cfg.depth_map
+      ? await this.loadImageTexture(this.resolveAsset(cfg.depth_map))
+      : this.fallbackTexture;
+    const normalTex = cfg.normal_map
+      ? await this.loadImageTexture(this.resolveAsset(cfg.normal_map))
+      : this.fallbackTexture;
     const emissiveTex = cfg.emissive_map
       ? await this.loadImageTexture(this.resolveAsset(cfg.emissive_map))
       : this.fallbackTexture;
@@ -291,9 +269,10 @@ export class SpatialWindowPlayer {
     const rotRad = THREE.MathUtils.degToRad(m.rot_deg ?? 0);
     const period = Math.max(m.period_s ?? 8, 0.5);
     const diag = Math.hypot(size.width, size.height);
-    // 動態造成的最大位移（佔寬度比例），從可移動範圍扣掉，避免擺動時露邊
+    // 動態與深度位移造成的最大邊緣餘裕（佔寬度比例），從可移動範圍扣掉，避免露邊
+    const depthMarginRatio = hasDepth && depthScale > 0 ? 0.025 : 0;
     const motionMarginRatio =
-      Math.abs(m.bob_x ?? 0) + Math.abs(m.bob_y ?? 0) + Math.abs(sway) + Math.abs(Math.sin(rotRad)) * (diag / size.width);
+      Math.abs(m.bob_x ?? 0) + Math.abs(m.bob_y ?? 0) + Math.abs(sway) + Math.abs(Math.sin(rotRad)) * (diag / size.width) + depthMarginRatio;
 
     const material = new THREE.ShaderMaterial({
       vertexShader: planeLayerVertexShader,
@@ -304,6 +283,12 @@ export class SpatialWindowPlayer {
       depthTest: true,
       uniforms: {
         uMap: { value: mainTex },
+        uDepthMap: { value: depthTex },
+        uHasDepthMap: { value: hasDepth },
+        uDepthScale: { value: depthScale * this.meshReliefMultiplier },
+        uDefaultEyePos: { value: this.offAxisCamera.defaultEyePos.clone() },
+        uNormalMap: { value: normalTex },
+        uHasNormalMap: { value: Boolean(cfg.normal_map) },
         uEmissiveMap: { value: emissiveTex },
         uHasEmissiveMap: { value: Boolean(cfg.emissive_map) },
         uOpacity: { value: cfg.opacity ?? 1.0 },
@@ -321,6 +306,9 @@ export class SpatialWindowPlayer {
         uDayTint: { value: new THREE.Color(1, 1, 1) },
         uNightTint: { value: new THREE.Color(1, 1, 1) },
         uNightFactor: { value: 0 },
+        uSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.6).normalize() },
+        uSunColor: { value: new THREE.Color('#fff2d6') },
+        uSunStrength: { value: 0.7 },
         uDebugView: { value: this.debugView },
       },
     });
@@ -336,7 +324,7 @@ export class SpatialWindowPlayer {
       config: cfg,
       mesh,
       material,
-      baseDepthScale: 0,
+      baseDepthScale: depthScale,
       lastAppliedRate: 1.0,
       isPlane: true,
       baseZ: cfg.z_base,
@@ -460,87 +448,6 @@ export class SpatialWindowPlayer {
     };
   }
 
-  private createParticles(cfg: SceneParticleConfig): ParticleRuntime {
-    const [zMin, zMax] = cfg.z_range;
-    const midZ = (zMin + zMax) * 0.5;
-    const spanSize = this.offAxisCamera.computeLayerWorldSize(midZ, this.config.overscan_ratio * 1.15);
-    const boundsX = spanSize.width * 0.5;
-    const boundsY = spanSize.height * 0.5;
-
-    const positions = new Float32Array(cfg.count * 3);
-    const velocities = new Float32Array(cfg.count * 3);
-
-    for (let i = 0; i < cfg.count; i++) {
-      positions[i * 3] = (Math.random() * 2 - 1) * boundsX;
-      positions[i * 3 + 1] = (Math.random() * 2 - 1) * boundsY;
-      positions[i * 3 + 2] = zMin + Math.random() * (zMax - zMin);
-
-      if (cfg.preset === 'rain_streaks') {
-        velocities[i * 3] = -0.18 - Math.random() * 0.14;
-        velocities[i * 3 + 1] = -1.7 - Math.random() * 1.0;
-        velocities[i * 3 + 2] = 0;
-      } else {
-        velocities[i * 3] = -0.08 + Math.random() * 0.16;
-        velocities[i * 3 + 1] = -0.25 - Math.random() * 0.2;
-        velocities[i * 3 + 2] = 0;
-      }
-    }
-
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-
-    const spriteTex = this.createParticleSpriteTexture(cfg.preset);
-    const mat = new THREE.PointsMaterial({
-      map: spriteTex,
-      size: cfg.preset === 'rain_streaks' ? 0.044 : 0.032,
-      sizeAttenuation: true,
-      transparent: true,
-      opacity: 0.58,
-      depthWrite: false,
-      depthTest: true,
-      blending: THREE.AdditiveBlending,
-      color: cfg.preset === 'rain_streaks' ? 0xd2e6ff : 0xffffff,
-    });
-
-    const points = new THREE.Points(geom, mat);
-    points.name = `Particles_${cfg.preset}`;
-    points.renderOrder = cfg.render_order;
-    points.frustumCulled = false;
-
-    return { config: cfg, points, velocities, boundsX, boundsY };
-  }
-
-  private createParticleSpriteTexture(preset: SceneParticleConfig['preset']): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 32;
-    c.height = 64;
-    const ctx = c.getContext('2d')!;
-    ctx.clearRect(0, 0, c.width, c.height);
-
-    if (preset === 'rain_streaks') {
-      const grad = ctx.createLinearGradient(16, 0, 16, 64);
-      grad.addColorStop(0.0, 'rgba(220,238,255,0)');
-      grad.addColorStop(0.4, 'rgba(220,238,255,0.65)');
-      grad.addColorStop(0.85, 'rgba(245,250,255,0.95)');
-      grad.addColorStop(1.0, 'rgba(255,255,255,0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(14, 4, 4, 56);
-    } else {
-      const grad = ctx.createRadialGradient(16, 32, 1, 16, 32, 14);
-      grad.addColorStop(0, 'rgba(255,255,255,0.95)');
-      grad.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(16, 32, 14, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.generateMipmaps = false;
-    tex.minFilter = THREE.LinearFilter;
-    return tex;
-  }
-
   /**
    * @param colorWithAlpha 主要彩色貼圖：上傳時預乘 Alpha（透明邊緣內插不會出現黑邊或殘色），並產生 mipmap 避免縮小時閃爍
    */
@@ -652,7 +559,18 @@ export class SpatialWindowPlayer {
       u.uNightFactor.value = env.nightFactor;
       u.uDayTint.value.copy(env.dayTint);
       u.uNightTint.value.copy(env.nightTint);
-      if (!layer.isPlane) {
+      if (layer.isPlane) {
+        if (u.uSunDir) {
+          u.uSunDir.value.copy(env.sunDir);
+          u.uSunColor.value.copy(env.sunColor);
+          // 雲量越少、太陽越高，樹皮與葉脈的斜射陽光對比越鮮明
+          u.uSunStrength.value = THREE.MathUtils.clamp(
+            (1.0 - env.nightFactor) * (1.0 - env.cloudCoverNorm * 0.55),
+            0.0,
+            1.0,
+          );
+        }
+      } else {
         u.uSunDir.value.copy(env.sunDir);
         u.uSunColor.value.copy(env.sunColor);
         u.uAmbientColor.value.copy(env.ambientColor);
@@ -666,28 +584,7 @@ export class SpatialWindowPlayer {
       }
     }
 
-    // 3. 夾層雨絲粒子：依 precipitation 啟閉與調濃淡
-    for (const p of this.particles) {
-      if (p.config.preset === 'rain_streaks') {
-        const active = this.particlesEnabled && env.rainIntensity > 0.04;
-        p.points.visible = active;
-        const mat = p.points.material as THREE.PointsMaterial;
-        mat.opacity = THREE.MathUtils.lerp(0.25, 0.78, env.rainIntensity);
-      } else {
-        p.points.visible = this.particlesEnabled;
-      }
-    }
-
-    // 4. Z = -0.01 玻璃雨滴層
-    if (this.glassRainMesh) {
-      const rainActive = this.glassRainEnabled && env.rainIntensity > 0.04;
-      this.glassRainMesh.visible = rainActive;
-      const rainU = (this.glassRainMesh.material as THREE.ShaderMaterial).uniforms;
-      rainU.uRainIntensity.value = env.rainIntensity;
-      rainU.uWindX.value = (env.windLateralFactor - 0.8) * 0.5;
-      rainU.uTintColor.value.copy(env.horizonColor);
-      rainU.uNightFactor.value = env.nightFactor;
-    }
+    // 3. （天氣系統已暫時移除，保留純淨日夜與離軸渲染）
   }
 
   public async setL3PackedMode(mode: '3in1' | '2in1'): Promise<void> {
@@ -749,6 +646,30 @@ export class SpatialWindowPlayer {
     this.rebuildCoverage();
   }
 
+  /** 獨立調整近景 Mesh 深度浮雕強度（不改 z_base，方便即時對比 0× 平面 vs 立體起伏） */
+  public setMeshReliefMultiplier(value: number): void {
+    this.meshReliefMultiplier = THREE.MathUtils.clamp(value, 0, 3.0);
+    for (const layer of this.layers) {
+      if (layer.isPlane && layer.material.uniforms.uDepthScale) {
+        layer.material.uniforms.uDepthScale.value = layer.baseDepthScale * this.meshReliefMultiplier;
+      }
+    }
+  }
+
+  /** 切換帶深度圖之近景 Mesh 線框顯示（便於肉眼檢驗頂點位移形變） */
+  public setWireframeVisible(visible: boolean): void {
+    this.wireframeEnabled = visible;
+    for (const layer of this.layers) {
+      if (layer.baseDepthScale > 0) {
+        layer.material.wireframe = visible;
+      }
+    }
+  }
+
+  public isWireframeVisible(): boolean {
+    return this.wireframeEnabled;
+  }
+
   public setDebugView(mode: DebugViewMode): void {
     this.debugView = mode;
     for (const layer of this.layers) {
@@ -780,16 +701,6 @@ export class SpatialWindowPlayer {
 
   public setEyePosition(x: number, y: number, z: number): void {
     this.eyeInput?.setExternalEyePosition(x, y, z);
-  }
-
-  public setParticlesVisible(visible: boolean): void {
-    this.particlesEnabled = visible;
-    this.syncEnvironmentToScene(this.envController.getState());
-  }
-
-  public setGlassRainVisible(visible: boolean): void {
-    this.glassRainEnabled = visible;
-    this.syncEnvironmentToScene(this.envController.getState());
   }
 
   public setWindowFrameVisible(visible: boolean): void {
@@ -826,9 +737,6 @@ export class SpatialWindowPlayer {
       if (this.skyMesh) {
         (this.skyMesh.material as THREE.ShaderMaterial).uniforms.uTime.value = this.elapsedSec;
       }
-      if (this.glassRainMesh && this.glassRainMesh.visible) {
-        (this.glassRainMesh.material as THREE.ShaderMaterial).uniforms.uTime.value = this.elapsedSec;
-      }
 
       for (const layer of this.layers) {
         if (layer.isPlane) layer.material.uniforms.uTime.value = this.elapsedSec;
@@ -849,39 +757,11 @@ export class SpatialWindowPlayer {
         this.offAxisCamera.updateFromEyePosition(this.constrainedEye);
       }
 
-      if (this.particlesEnabled && this.envController) {
-        this.updateParticles(dt, this.envController.getState().windLateralFactor);
-      }
-
       if (this.offAxisCamera) {
         this.renderer.render(this.scene, this.offAxisCamera.camera);
       }
     };
     this.rafId = requestAnimationFrame(tick);
-  }
-
-  private updateParticles(dt: number, windFactor: number): void {
-    for (const p of this.particles) {
-      if (!p.points.visible) continue;
-      const attr = p.points.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const arr = attr.array as Float32Array;
-      const vel = p.velocities;
-      const count = p.config.count;
-
-      for (let i = 0; i < count; i++) {
-        const ix = i * 3;
-        arr[ix] += vel[ix] * windFactor * dt;
-        arr[ix + 1] += vel[ix + 1] * dt;
-
-        if (arr[ix + 1] < -p.boundsY) {
-          arr[ix + 1] = p.boundsY;
-          arr[ix] = (Math.random() * 2 - 1) * p.boundsX;
-        }
-        if (arr[ix] < -p.boundsX) arr[ix] = p.boundsX;
-        if (arr[ix] > p.boundsX) arr[ix] = -p.boundsX;
-      }
-      attr.needsUpdate = true;
-    }
   }
 
   public getStats(): PlayerStats {
@@ -901,14 +781,6 @@ export class SpatialWindowPlayer {
       safeZone: this.safeZone,
       layerCount: this.layers.length,
     };
-  }
-
-  public isParticlesVisible(): boolean {
-    return this.particlesEnabled;
-  }
-
-  public isGlassRainVisible(): boolean {
-    return this.glassRainEnabled;
   }
 
   public isWindowFrameVisible(): boolean {
@@ -958,23 +830,10 @@ export class SpatialWindowPlayer {
     }
     this.layers = [];
 
-    for (const p of this.particles) {
-      p.points.geometry.dispose();
-      (p.points.material as THREE.Material).dispose();
-      this.scene.remove(p.points);
-    }
-    this.particles = [];
-
     if (this.skyMesh) {
       this.skyMesh.geometry.dispose();
       (this.skyMesh.material as THREE.Material).dispose();
       this.scene.remove(this.skyMesh);
-    }
-    if (this.glassRainMesh) {
-      this.glassRainMesh.geometry.dispose();
-      (this.glassRainMesh.material as THREE.Material).dispose();
-      this.scene.remove(this.glassRainMesh);
-      this.glassRainMesh = undefined;
     }
     if (this.windowFrameGroup) {
       this.scene.remove(this.windowFrameGroup);
