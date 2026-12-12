@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { SceneConfig, SceneLayerConfig } from '../types/sceneConfig';
 import { OffAxisCamera } from './OffAxisCamera';
 import { EyeTrackerInput } from './EyeTrackerInput';
-import { createWindowFrameMesh } from './WindowFrameMesh';
+import { WebcamFaceTracker, type FaceTrackState } from './WebcamFaceTracker';
 import { createSkyBackdropMesh } from '../shaders/skyShader';
 import {
   EnvironmentController,
@@ -43,7 +43,6 @@ export interface PlayerStats {
   eye: { x: number; y: number; z: number };
   eyeSource: string;
   sceneId: string;
-  l3Mode: '3in1' | '2in1';
   depthMultiplier: number;
   debugView: DebugViewMode;
   drawCalls: number;
@@ -54,6 +53,7 @@ export interface PlayerStats {
   /** 在預設距離下左右 / 上下最多可移動多少、最近可靠多近（公尺） */
   safeZone: { maxX: number; maxY: number; minZ: number };
   layerCount: number;
+  faceTrack: { state: FaceTrackState; detail: string; fps: number };
 }
 
 /**
@@ -67,12 +67,12 @@ export class SpatialWindowPlayer {
 
   private offAxisCamera!: OffAxisCamera;
   private eyeInput!: EyeTrackerInput;
+  private readonly faceTracker: WebcamFaceTracker;
   private envController!: EnvironmentController;
   private config!: SceneConfig;
   private sceneBaseUrl = '';
 
   private skyMesh!: THREE.Mesh;
-  private windowFrameGroup?: THREE.Group;
   private layers: LayerRuntime[] = [];
   private fallbackTexture: THREE.DataTexture;
 
@@ -86,17 +86,13 @@ export class SpatialWindowPlayer {
 
   // 即時調校狀態
   private depthMultiplier = 1.0;
-  private meshReliefMultiplier = 1.0;
   private lightAngleDeg = -35;
   private lightStrength = 0.45;
-  private wireframeEnabled = false;
   private debugView: DebugViewMode = 0;
-  private l3Mode: '3in1' | '2in1' = '3in1';
   private coverage: LayerCoverage[] = [];
   private safeZone = { maxX: 0, maxY: 0, minZ: 0 };
   private readonly constrainedEye = new THREE.Vector3();
   private eyeClamped = false;
-  private frameVisible = false;
 
   private readonly onResizeBound: () => void;
 
@@ -132,11 +128,10 @@ export class SpatialWindowPlayer {
     this.fallbackTexture = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
     this.fallbackTexture.needsUpdate = true;
 
-    // 基礎燈光（供 Z=0 3D 實心窗框 MeshStandardMaterial 使用）
-    const ambient = new THREE.AmbientLight(0xdbe8f8, 0.9);
-    const keyLight = new THREE.DirectionalLight(0xfff3dc, 1.1);
-    keyLight.position.set(0.6, 0.8, 1.5);
-    this.scene.add(ambient, keyLight);
+    this.faceTracker = new WebcamFaceTracker({
+      onEyeNormalized: (nx, ny, estZ) => this.eyeInput?.setNormalizedEye(nx, ny, estZ),
+      onFaceLost: () => this.eyeInput?.resetToCenter(false),
+    });
 
     this.onResizeBound = this.handleResize.bind(this);
     window.addEventListener('resize', this.onResizeBound);
@@ -157,7 +152,6 @@ export class SpatialWindowPlayer {
     );
     this.layoutCanvas();
     this.eyeInput = new EyeTrackerInput(
-      this.canvas,
       this.config.default_eye_pos_m,
       this.config.screen_physical_size_m,
       this.config.viewing_zone,
@@ -175,16 +169,9 @@ export class SpatialWindowPlayer {
       this.scene.add(runtime.mesh);
     }
 
-    // 4. Z = 0 實心 3D 窗框內壁（實體產品已有真窗框，預設隱藏，僅供 PC 開發測試開關）
-    this.windowFrameGroup = createWindowFrameMesh(
-      this.config.screen_physical_size_m[0],
-      this.config.screen_physical_size_m[1],
-    );
-    this.windowFrameGroup.visible = this.frameVisible;
-    this.scene.add(this.windowFrameGroup);
-
     this.rebuildCoverage();
     this.syncEnvironmentToScene(this.envController.update());
+    void this.faceTracker.start();
   }
 
   /** 依目前各層深度與大小，重算「人眼移到哪裡會看到邊緣」的檢查資料 */
@@ -208,6 +195,7 @@ export class SpatialWindowPlayer {
         this.offAxisCamera.screenHeight * 0.5,
         this.coverage,
       );
+      this.eyeInput?.setSafeBounds(this.safeZone.maxX, this.safeZone.maxY, this.safeZone.minZ);
     }
   }
 
@@ -286,8 +274,8 @@ export class SpatialWindowPlayer {
       uniforms: {
         uMap: { value: mainTex },
         uDepthMap: { value: depthTex },
-        uHasDepthMap: { value: hasDepth },
-        uDepthScale: { value: depthScale * this.meshReliefMultiplier },
+        uHasDepthMap: { value: false },
+        uDepthScale: { value: 0 },
         uDefaultEyePos: { value: this.offAxisCamera.defaultEyePos.clone() },
         uNormalMap: { value: normalTex },
         uHasNormalMap: { value: Boolean(cfg.normal_map) },
@@ -587,36 +575,6 @@ export class SpatialWindowPlayer {
     this.syncEnvironmentToScene(this.envController.getState());
   }
 
-  public async setL3PackedMode(mode: '3in1' | '2in1'): Promise<void> {
-    const l3 = this.layers.find((l) => l.config.id === 'L3' && !l.isPlane);
-    if (!l3 || this.l3Mode === mode) return;
-
-    const targetSrc = mode === '3in1' ? l3.config.src : l3.config.alt_2in1_src;
-    if (!targetSrc) return;
-
-    const loaded = await this.loadVideoTexture(this.resolveAsset(targetSrc));
-    if (l3.video) {
-      l3.video.pause();
-      l3.video.src = '';
-    }
-    l3.videoTexture?.dispose();
-
-    l3.video = loaded.video;
-    l3.videoTexture = loaded.texture;
-    l3.lastAppliedRate = 1.0;
-    l3.material.uniforms.uMainMap.value = loaded.texture;
-    l3.material.uniforms.uPackMode.value = mode === '3in1' ? 3 : 2;
-    l3.material.uniforms.uDepthMode.value = mode === '3in1' ? 2 : 1;
-    if (loaded.video.videoWidth > 0 && loaded.video.videoHeight > 0) {
-      l3.material.uniforms.uMainTexelSize.value.set(
-        1 / loaded.video.videoWidth,
-        1 / loaded.video.videoHeight,
-      );
-    }
-    this.l3Mode = mode;
-    this.syncEnvironmentToScene(this.envController.getState());
-  }
-
   public setTimeOverrideHour(hour: number | null): void {
     this.envController.setTimeOverrideHour(hour);
     this.syncEnvironmentToScene(this.envController.getState());
@@ -646,30 +604,6 @@ export class SpatialWindowPlayer {
     this.rebuildCoverage();
   }
 
-  /** 獨立調整近景 Mesh 深度浮雕強度（不改 z_base，方便即時對比 0× 平面 vs 立體起伏） */
-  public setMeshReliefMultiplier(value: number): void {
-    this.meshReliefMultiplier = THREE.MathUtils.clamp(value, 0, 3.0);
-    for (const layer of this.layers) {
-      if (layer.isPlane && layer.material.uniforms.uDepthScale) {
-        layer.material.uniforms.uDepthScale.value = layer.baseDepthScale * this.meshReliefMultiplier;
-      }
-    }
-  }
-
-  /** 切換帶深度圖之近景 Mesh 線框顯示（便於肉眼檢驗頂點位移形變） */
-  public setWireframeVisible(visible: boolean): void {
-    this.wireframeEnabled = visible;
-    for (const layer of this.layers) {
-      if (layer.baseDepthScale > 0) {
-        layer.material.wireframe = visible;
-      }
-    }
-  }
-
-  public isWireframeVisible(): boolean {
-    return this.wireframeEnabled;
-  }
-
   public setDebugView(mode: DebugViewMode): void {
     this.debugView = mode;
     for (const layer of this.layers) {
@@ -677,22 +611,16 @@ export class SpatialWindowPlayer {
     }
   }
 
-  public setCenterLock(locked: boolean): void {
-    this.eyeInput?.setCenterLock(locked);
+  public getFaceTracker(): WebcamFaceTracker {
+    return this.faceTracker;
   }
 
-  public setAutoDemo(enabled: boolean): void {
-    this.eyeInput?.setAutoDemo(enabled);
+  public setDynamicZEnabled(enabled: boolean): void {
+    this.eyeInput?.setDynamicZ(enabled);
   }
 
-  public setMullionsVisible(visible: boolean): void {
-    const mullions = this.windowFrameGroup?.getObjectByName('WindowMullions');
-    if (mullions) mullions.visible = visible;
-  }
-
-  public isMullionsVisible(): boolean {
-    const mullions = this.windowFrameGroup?.getObjectByName('WindowMullions');
-    return mullions ? mullions.visible : false;
+  public isDynamicZEnabled(): boolean {
+    return this.eyeInput?.dynamicZEnabled ?? true;
   }
 
   public resetEye(): void {
@@ -701,13 +629,6 @@ export class SpatialWindowPlayer {
 
   public setEyePosition(x: number, y: number, z: number): void {
     this.eyeInput?.setExternalEyePosition(x, y, z);
-  }
-
-  public setWindowFrameVisible(visible: boolean): void {
-    this.frameVisible = visible;
-    if (this.windowFrameGroup) {
-      this.windowFrameGroup.visible = visible;
-    }
   }
 
   public start(): void {
@@ -769,9 +690,8 @@ export class SpatialWindowPlayer {
     return {
       fps: this.currentFps,
       eye: { x: eye.x, y: eye.y, z: eye.z },
-      eyeSource: this.eyeInput?.source ?? 'pointer',
+      eyeSource: this.eyeInput?.source ?? 'camera',
       sceneId: this.config?.scene_id ?? '-',
-      l3Mode: this.l3Mode,
       depthMultiplier: this.depthMultiplier,
       debugView: this.debugView,
       drawCalls: this.renderer.info.render.calls,
@@ -780,11 +700,12 @@ export class SpatialWindowPlayer {
       eyeClamped: this.eyeClamped,
       safeZone: this.safeZone,
       layerCount: this.layers.length,
+      faceTrack: {
+        state: this.faceTracker.state,
+        detail: this.faceTracker.stateDetail,
+        fps: this.faceTracker.trackFps,
+      },
     };
-  }
-
-  public isWindowFrameVisible(): boolean {
-    return this.frameVisible;
   }
 
   private handleResize(): void {
@@ -835,10 +756,6 @@ export class SpatialWindowPlayer {
       (this.skyMesh.material as THREE.Material).dispose();
       this.scene.remove(this.skyMesh);
     }
-    if (this.windowFrameGroup) {
-      this.scene.remove(this.windowFrameGroup);
-      this.windowFrameGroup = undefined;
-    }
     this.eyeInput?.dispose();
     this.envController?.dispose();
   }
@@ -846,6 +763,7 @@ export class SpatialWindowPlayer {
   public dispose(): void {
     if (this.rafId) cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.onResizeBound);
+    this.faceTracker.dispose();
     this.clearSceneObjects();
     this.fallbackTexture.dispose();
     this.renderer.dispose();

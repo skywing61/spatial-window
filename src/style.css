@@ -57,6 +57,16 @@ body,
   display: none;
 }
 
+.hud.fullscreen-hidden {
+  display: none !important;
+}
+
+@media (display-mode: fullscreen) {
+  .hud {
+    display: none !important;
+  }
+}
+
 .hud-header {
   display: flex;
   align-items: center;
@@ -139,5 +149,14 @@ body,
   margin-top: 8px;
   font-size: 11px;
   color: #8fa3b8;
+}
+
+.hud-cam-preview {
+  width: 160px;
+  height: 120px;
+  margin: 6px 0 2px auto;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: #000;
 }
 

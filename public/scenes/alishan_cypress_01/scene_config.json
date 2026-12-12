@@ -1,14 +1,14 @@
 {
   "scene_id": "alishan_cypress_01",
-  "overscan_ratio": 1.25,
-  "content_zoom": 1.22,
+  "overscan_ratio": 1.18,
+  "content_zoom": 1.0,
   "screen_physical_size_m": [0.95, 0.53],
-  "default_eye_pos_m": [0.0, 0.0, 0.95],
+  "default_eye_pos_m": [0.0, 0.0, 0.68],
   "viewing_zone": {
     "x_m": 0.35,
     "y_m": 0.2,
-    "z_min_m": 0.6,
-    "z_max_m": 1.8
+    "z_min_m": 0.55,
+    "z_max_m": 1.5
   },
   "environment": {
     "location_mode": "scene",
@@ -29,47 +29,38 @@
       "id": "L1",
       "type": "image_plane",
       "src": "layers/L1.png",
-      "z_base": -50.0,
+      "z_base": -40.0,
       "render_order": 10
     },
     {
       "id": "L2",
       "type": "image_plane",
       "src": "layers/L2.png",
-      "z_base": -14.0,
+      "z_base": -2.5,
       "render_order": 16
     },
     {
       "id": "L3",
       "type": "image_plane",
       "src": "layers/L3.png",
-      "depth_map": "layers/L3_depth.png",
       "normal_map": "layers/L3_normal.png",
-      "mesh_segments": [96, 54],
-      "depth_scale": 1.6,
-      "z_base": -4.2,
+      "z_base": -1.1,
       "render_order": 22
     },
     {
       "id": "L4",
       "type": "image_plane",
       "src": "layers/L4.png",
-      "depth_map": "layers/L4_depth.png",
       "normal_map": "layers/L4_normal.png",
-      "mesh_segments": [96, 54],
-      "depth_scale": 1.15,
-      "z_base": -1.8,
+      "z_base": -0.55,
       "render_order": 26
     },
     {
       "id": "L5",
       "type": "image_plane",
       "src": "layers/L5.png",
-      "depth_map": "layers/L5_depth.png",
       "normal_map": "layers/L5_normal.png",
-      "mesh_segments": [128, 72],
-      "depth_scale": 0.9,
-      "z_base": -0.85,
+      "z_base": -0.05,
       "render_order": 30,
       "motion": {
         "sway": 0.0035,
