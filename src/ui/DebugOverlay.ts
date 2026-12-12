@@ -15,11 +15,6 @@ export class DebugOverlay {
   private fpsBadge!: HTMLElement;
   private eyeReadout!: HTMLElement;
   private gpuReadout!: HTMLElement;
-  private envLocReadout!: HTMLElement;
-  private envSunReadout!: HTMLElement;
-  private timeSlider!: HTMLInputElement;
-  private timeVal!: HTMLElement;
-  private liveTimeBtn!: HTMLButtonElement;
 
   constructor(container: HTMLElement, player: SpatialWindowPlayer) {
     this.container = container;
@@ -43,16 +38,8 @@ export class DebugOverlay {
         <div class="hud-row">
           <span>場景切換</span>
           <div class="hud-btn-group">
-            <button class="hud-btn" data-scene="alishan_cypress_01">阿里山檜木雲海 (4層)</button>
+            <button class="hud-btn" data-scene="alishan_cypress_01">阿里山檜木雲海 (5層)</button>
           </div>
-        </div>
-        <div class="hud-row">
-          <span>地點 / 時區</span>
-          <span class="hud-mono" data-role="env-loc">London, UK</span>
-        </div>
-        <div class="hud-row">
-          <span>太陽 / 日夜</span>
-          <span class="hud-mono" data-role="env-sun">--</span>
         </div>
         <div class="hud-row">
           <span>人眼座標 (m)</span>
@@ -66,12 +53,14 @@ export class DebugOverlay {
         <div class="hud-divider"></div>
 
         <div class="hud-row">
-          <span>時間軸 (目標時區)</span>
-          <button class="hud-btn active" data-action="live-time">即時</button>
+          <span>法線光角</span>
+          <input class="hud-slider" type="range" min="-90" max="90" step="2" value="-35" data-input="light-angle" />
+          <span class="hud-mono" data-role="light-angle-val">-35°</span>
         </div>
         <div class="hud-row">
-          <input class="hud-slider" type="range" min="0" max="24" step="0.25" value="12" data-input="time" />
-          <span class="hud-mono" data-role="time-val">12:00</span>
+          <span>法線光強</span>
+          <input class="hud-slider" type="range" min="0" max="1.4" step="0.05" value="0.45" data-input="light-strength" />
+          <span class="hud-mono" data-role="light-strength-val">45%</span>
         </div>
 
         <div class="hud-divider"></div>
@@ -133,11 +122,6 @@ export class DebugOverlay {
     this.fpsBadge = this.container.querySelector('[data-role="fps"]')!;
     this.eyeReadout = this.container.querySelector('[data-role="eye"]')!;
     this.gpuReadout = this.container.querySelector('[data-role="gpu"]')!;
-    this.envLocReadout = this.container.querySelector('[data-role="env-loc"]')!;
-    this.envSunReadout = this.container.querySelector('[data-role="env-sun"]')!;
-    this.timeSlider = this.container.querySelector('[data-input="time"]') as HTMLInputElement;
-    this.timeVal = this.container.querySelector('[data-role="time-val"]')!;
-    this.liveTimeBtn = this.container.querySelector('[data-action="live-time"]') as HTMLButtonElement;
   }
 
   private bindEvents(): void {
@@ -165,18 +149,21 @@ export class DebugOverlay {
       });
     }
 
-    // 目標時區 0..24h 時間軸拖曳
-    this.timeSlider.addEventListener('input', () => {
-      const h = Number(this.timeSlider.value);
-      this.player.setTimeOverrideHour(h);
-      this.liveTimeBtn.classList.remove('active');
-      this.refreshStats();
+    // 法線方向光角度與強度
+    const lightAngleSlider = this.container.querySelector('[data-input="light-angle"]') as HTMLInputElement;
+    const lightAngleVal = this.container.querySelector('[data-role="light-angle-val"]')!;
+    lightAngleSlider.addEventListener('input', () => {
+      const deg = Number(lightAngleSlider.value);
+      this.player.setLightAngleDeg(deg);
+      lightAngleVal.textContent = `${deg}°`;
     });
 
-    this.liveTimeBtn.addEventListener('click', () => {
-      this.player.setTimeOverrideHour(null);
-      this.liveTimeBtn.classList.add('active');
-      this.refreshStats();
+    const lightStrSlider = this.container.querySelector('[data-input="light-strength"]') as HTMLInputElement;
+    const lightStrVal = this.container.querySelector('[data-role="light-strength-val"]')!;
+    lightStrSlider.addEventListener('input', () => {
+      const v = Number(lightStrSlider.value);
+      this.player.setLightStrength(v);
+      lightStrVal.textContent = `${Math.round(v * 100)}%`;
     });
 
     const resetBtn = this.container.querySelector('[data-action="reset-eye"]') as HTMLButtonElement;
@@ -258,7 +245,6 @@ export class DebugOverlay {
 
   private refreshStats(): void {
     const s = this.player.getStats();
-    const env = s.env;
     this.fpsBadge.textContent = `${s.fps} FPS`;
     const demoBtn = this.container.querySelector<HTMLButtonElement>('[data-action="auto-demo"]');
     if (demoBtn) {
@@ -271,19 +257,6 @@ export class DebugOverlay {
       (s.eyeClamped ? ' · 已到邊界' : '') +
       ` · 安全 ±${Math.round(s.safeZone.maxX * 100)}/±${Math.round(s.safeZone.maxY * 100)} cm，最近 ${Math.round(s.safeZone.minZ * 100)} cm`;
     this.gpuReadout.textContent = `${s.drawCalls} calls · ${s.triangles} tris`;
-    const clockLabel: Record<string, string> = {
-      viewer_clock: '跟你的時鐘',
-      scene_clock: '當地時間',
-      fixed: '固定',
-      override: '手動',
-    };
-    this.envLocReadout.textContent = `${env.locationName} · ${env.localTimeLabel}（${clockLabel[env.timeSourceLabel] ?? env.timeSourceLabel}）`;
-    this.envSunReadout.textContent = `仰角 ${env.sunAltitudeDeg.toFixed(1)}° · 夜 ${Math.round(env.nightFactor * 100)}%`;
-
-    if (env.timeOverrideHour === null) {
-      this.timeSlider.value = env.localHour.toFixed(2);
-    }
-    this.timeVal.textContent = env.localTimeLabel;
   }
 
   public dispose(): void {

@@ -22,12 +22,7 @@
     "sync_real_time": true,
     "time_source": "viewer_clock",
     "weather_poll_interval_min": 20,
-    "wind_playback_rate_range": [0.6, 1.5],
-    "glass_rain_layer": {
-      "enabled": true,
-      "z_base": -0.01,
-      "render_order": 35
-    }
+    "wind_playback_rate_range": [0.6, 1.5]
   },
   "layers": [
     {
@@ -41,8 +36,8 @@
       "id": "L2",
       "type": "image_plane",
       "src": "layers/L2.png",
-      "z_base": -12.0,
-      "render_order": 18
+      "z_base": -14.0,
+      "render_order": 16
     },
     {
       "id": "L3",
@@ -51,9 +46,9 @@
       "depth_map": "layers/L3_depth.png",
       "normal_map": "layers/L3_normal.png",
       "mesh_segments": [96, 54],
-      "depth_scale": 1.8,
-      "z_base": -3.2,
-      "render_order": 24
+      "depth_scale": 1.6,
+      "z_base": -4.2,
+      "render_order": 22
     },
     {
       "id": "L4",
@@ -61,16 +56,27 @@
       "src": "layers/L4.png",
       "depth_map": "layers/L4_depth.png",
       "normal_map": "layers/L4_normal.png",
+      "mesh_segments": [96, 54],
+      "depth_scale": 1.15,
+      "z_base": -1.8,
+      "render_order": 26
+    },
+    {
+      "id": "L5",
+      "type": "image_plane",
+      "src": "layers/L5.png",
+      "depth_map": "layers/L5_depth.png",
+      "normal_map": "layers/L5_normal.png",
       "mesh_segments": [128, 72],
-      "depth_scale": 1.25,
-      "z_base": -1.1,
+      "depth_scale": 0.9,
+      "z_base": -0.85,
       "render_order": 30,
       "motion": {
-        "sway": 0.0025,
-        "rot_deg": 0.1,
+        "sway": 0.0035,
+        "rot_deg": 0.14,
         "pivot": [0.5, 0.0],
-        "period_s": 8.5,
-        "phase": 0.8
+        "period_s": 7.5,
+        "phase": 0.6
       }
     }
   ]

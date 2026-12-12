@@ -87,6 +87,8 @@ export class SpatialWindowPlayer {
   // 即時調校狀態
   private depthMultiplier = 1.0;
   private meshReliefMultiplier = 1.0;
+  private lightAngleDeg = -35;
+  private lightStrength = 0.45;
   private wireframeEnabled = false;
   private debugView: DebugViewMode = 0;
   private l3Mode: '3in1' | '2in1' = '3in1';
@@ -306,9 +308,9 @@ export class SpatialWindowPlayer {
         uDayTint: { value: new THREE.Color(1, 1, 1) },
         uNightTint: { value: new THREE.Color(1, 1, 1) },
         uNightFactor: { value: 0 },
-        uSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.6).normalize() },
-        uSunColor: { value: new THREE.Color('#fff2d6') },
-        uSunStrength: { value: 0.7 },
+        uSunDir: { value: this.computeManualLightDir() },
+        uSunColor: { value: new THREE.Color('#fff5e0') },
+        uSunStrength: { value: this.lightStrength },
         uDebugView: { value: this.debugView },
       },
     });
@@ -557,34 +559,32 @@ export class SpatialWindowPlayer {
     for (const layer of this.layers) {
       const u = layer.material.uniforms;
       u.uNightFactor.value = env.nightFactor;
-      u.uDayTint.value.copy(env.dayTint);
-      u.uNightTint.value.copy(env.nightTint);
-      if (layer.isPlane) {
-        if (u.uSunDir) {
-          u.uSunDir.value.copy(env.sunDir);
-          u.uSunColor.value.copy(env.sunColor);
-          // 雲量越少、太陽越高，樹皮與葉脈的斜射陽光對比越鮮明
-          u.uSunStrength.value = THREE.MathUtils.clamp(
-            (1.0 - env.nightFactor) * (1.0 - env.cloudCoverNorm * 0.55),
-            0.0,
-            1.0,
-          );
-        }
-      } else {
-        u.uSunDir.value.copy(env.sunDir);
-        u.uSunColor.value.copy(env.sunColor);
-        u.uAmbientColor.value.copy(env.ambientColor);
-        u.uFogColor.value.copy(env.fogColor);
+      u.uNightFactor.value = 0.0;
+      u.uDayTint.value.set(1, 1, 1);
+      u.uNightTint.value.set(1, 1, 1);
+      if (u.uSunDir) {
+        u.uSunDir.value.copy(this.computeManualLightDir());
+        u.uSunColor.value.set('#fff5e0');
       }
-
-      // 風速連動 video.playbackRate（[0.6, 1.5]，加遲滯避免頻繁重設干擾 VPU）
-      if (layer.video && Math.abs(layer.lastAppliedRate - env.windPlaybackRate) > 0.03) {
-        layer.video.playbackRate = env.windPlaybackRate;
-        layer.lastAppliedRate = env.windPlaybackRate;
+      if (u.uSunStrength) {
+        u.uSunStrength.value = this.lightStrength;
       }
     }
+  }
 
-    // 3. （天氣系統已暫時移除，保留純淨日夜與離軸渲染）
+  private computeManualLightDir(): THREE.Vector3 {
+    const rad = THREE.MathUtils.degToRad(this.lightAngleDeg);
+    return new THREE.Vector3(Math.sin(rad) * 0.85, 0.48, Math.cos(rad) * 0.65 + 0.35).normalize();
+  }
+
+  public setLightAngleDeg(deg: number): void {
+    this.lightAngleDeg = THREE.MathUtils.clamp(deg, -90, 90);
+    this.syncEnvironmentToScene(this.envController.getState());
+  }
+
+  public setLightStrength(strength: number): void {
+    this.lightStrength = THREE.MathUtils.clamp(strength, 0, 1.5);
+    this.syncEnvironmentToScene(this.envController.getState());
   }
 
   public async setL3PackedMode(mode: '3in1' | '2in1'): Promise<void> {
