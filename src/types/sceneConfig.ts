@@ -66,6 +66,10 @@ export interface SceneLayerConfig {
   id: string;
   type: LayerType;
   src: string;
+  /** 選配：AI 像素對齊之黃昏重打光 RGB 貼圖（共用主圖 Alpha） */
+  src_golden?: string;
+  /** 選配：AI 像素對齊之月夜重打光 RGB 貼圖（共用主圖 Alpha） */
+  src_night?: string;
   /** 選配：供 Debug 面板即時切換 2合1 / 3合1 驗證 */
   alt_2in1_src?: string;
   depth_map?: string;

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { ViewingZoneConfig } from '../types/sceneConfig';
 
-export type EyeInputSource = 'camera' | 'external';
+export type EyeInputSource = 'camera' | 'touch' | 'external';
 
 /**
- * 人眼座標輸入控制器（支援鏡頭人臉追蹤 X / Y 與雙眼跨距動態測距 Z，或鎖定基準距離 Z）。
+ * 人眼座標輸入控制器：
+ * - 桌機／RK3588：由鏡頭人臉追蹤（或外部追蹤）驅動 X / Y 與動態距離 Z
+ * - 手機觸控裝置：額外支援單指拖曳預覽視差（不影響滑鼠與鏡頭追蹤）
  */
 export class EyeTrackerInput {
   public readonly defaultEye: THREE.Vector3;
@@ -20,22 +22,61 @@ export class EyeTrackerInput {
   private readonly fixedZ: number;
   private readonly dampingXY = 12.0;
   private readonly dampingZ = 6.0;
+  private readonly domElement?: HTMLElement;
+  private readonly onPointerMoveBound: (e: PointerEvent) => void;
+  private readonly onPointerDownBound: (e: PointerEvent) => void;
+  private isTouching = false;
 
   constructor(
     defaultEyePosM: [number, number, number],
     screenSizeM: [number, number],
     viewingZone?: ViewingZoneConfig,
+    domElement?: HTMLElement,
   ) {
+    this.domElement = domElement;
     this.fixedZ = defaultEyePosM[2];
     this.defaultEye = new THREE.Vector3(defaultEyePosM[0], defaultEyePosM[1], this.fixedZ);
     this.targetEye = this.defaultEye.clone();
     this.currentEye = this.defaultEye.clone();
 
-    // 追蹤偏移範圍 = 場景設定的觀看區域；實際位置還會由 ViewingZone 防露邊同步縮限
     this.maxOffsetX = viewingZone?.x_m ?? screenSizeM[0] * 0.75;
     this.maxOffsetY = viewingZone?.y_m ?? screenSizeM[1] * 0.65;
     this.minZ = viewingZone?.z_min_m ?? 0.55;
     this.maxZ = viewingZone?.z_max_m ?? 1.5;
+
+    this.onPointerDownBound = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      if (e.target instanceof Element && e.target.closest('.hud')) return;
+      this.isTouching = true;
+      this.applyTouchCoords(e.clientX, e.clientY);
+    };
+    this.onPointerMoveBound = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch' || !this.isTouching) return;
+      this.applyTouchCoords(e.clientX, e.clientY);
+    };
+
+    if (this.domElement) {
+      this.domElement.addEventListener('pointerdown', this.onPointerDownBound);
+      this.domElement.addEventListener('pointermove', this.onPointerMoveBound);
+      window.addEventListener('pointerup', this.handleTouchEnd);
+      window.addEventListener('pointercancel', this.handleTouchEnd);
+    }
+  }
+
+  private readonly handleTouchEnd = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') {
+      this.isTouching = false;
+    }
+  };
+
+  private applyTouchCoords(clientX: number, clientY: number): void {
+    if (!this.domElement) return;
+    const rect = this.domElement.getBoundingClientRect();
+    const nx = ((clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
+    const ny = -(((clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1);
+    this.source = 'touch';
+    this.targetEye.x = THREE.MathUtils.clamp(nx, -1, 1) * this.maxOffsetX;
+    this.targetEye.y = THREE.MathUtils.clamp(ny, -1, 1) * this.maxOffsetY;
   }
 
   /** 同步實際不露邊安全邊界，讓鏡頭人臉 [-1, 1] 行程剛好 1:1 對映到畫面可移動極限 */
@@ -55,6 +96,7 @@ export class EyeTrackerInput {
 
   /** 由鏡頭人臉追蹤注入正規化座標 nx, ny ∈ [-1, 1] 與估算距離 estZ（公尺） */
   public setNormalizedEye(nx: number, ny: number, estZ?: number): void {
+    if (this.isTouching) return;
     this.source = 'camera';
     const nextZ =
       this.dynamicZEnabled && estZ !== undefined
@@ -97,6 +139,11 @@ export class EyeTrackerInput {
   }
 
   public dispose(): void {
-    // 無 DOM 事件需移除
+    if (this.domElement) {
+      this.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
+      this.domElement.removeEventListener('pointermove', this.onPointerMoveBound);
+      window.removeEventListener('pointerup', this.handleTouchEnd);
+      window.removeEventListener('pointercancel', this.handleTouchEnd);
+    }
   }
 }

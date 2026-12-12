@@ -336,11 +336,11 @@ export class EnvironmentController {
       compassAzimuthDeg - this.cfg.location.facing_azimuth_deg,
     );
 
-    // 日夜權重：仰角 -8° 以下全夜 (1)，+12° 以上全日 (0)
-    const nightFactor = 1.0 - THREE.MathUtils.smoothstep(altDeg, -8, 12);
-    // 晨昏霞光權重：在 -6° ~ +14° 之間達到高峰
+    // 日夜權重：仰角 -10° 以下全夜 (1)，+4° 以上全日 (0)，讓日出與黃昏完整呈現暖橘金光而不被過早壓暗
+    const nightFactor = 1.0 - THREE.MathUtils.smoothstep(altDeg, -10, 4);
+    // 晨昏霞光權重：在 -6° ~ +18° 之間達到高峰
     const goldenFactor =
-      THREE.MathUtils.smoothstep(altDeg, -8, 2) * (1.0 - THREE.MathUtils.smoothstep(altDeg, 5, 18));
+      THREE.MathUtils.smoothstep(altDeg, -8, 1) * (1.0 - THREE.MathUtils.smoothstep(altDeg, 7, 20));
 
     // 3D 光源向量（窗外朝 -Z，建物法線主要朝 +Z）
     const cosAlt = Math.cos(Math.max(altRad, -0.15));

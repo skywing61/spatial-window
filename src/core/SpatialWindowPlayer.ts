@@ -86,7 +86,6 @@ export class SpatialWindowPlayer {
 
   // 即時調校狀態
   private depthMultiplier = 1.0;
-  private lightAngleDeg = -35;
   private lightStrength = 0.45;
   private debugView: DebugViewMode = 0;
   private coverage: LayerCoverage[] = [];
@@ -155,6 +154,7 @@ export class SpatialWindowPlayer {
       this.config.default_eye_pos_m,
       this.config.screen_physical_size_m,
       this.config.viewing_zone,
+      this.canvas,
     );
     this.envController = new EnvironmentController(this.config.environment);
 
@@ -229,16 +229,13 @@ export class SpatialWindowPlayer {
           : [1, 1];
     const geom = new THREE.PlaneGeometry(size.width, size.height, segX, segY);
 
-    const mainTex = await this.loadImageTexture(this.resolveAsset(cfg.src), true);
-    const depthTex = cfg.depth_map
-      ? await this.loadImageTexture(this.resolveAsset(cfg.depth_map))
-      : this.fallbackTexture;
-    const normalTex = cfg.normal_map
-      ? await this.loadImageTexture(this.resolveAsset(cfg.normal_map))
-      : this.fallbackTexture;
-    const emissiveTex = cfg.emissive_map
-      ? await this.loadImageTexture(this.resolveAsset(cfg.emissive_map))
-      : this.fallbackTexture;
+    const [mainTex, goldenTex, nightTex, normalTex, emissiveTex] = await Promise.all([
+      this.loadImageTexture(this.resolveAsset(cfg.src), true),
+      cfg.src_golden ? this.loadImageTexture(this.resolveAsset(cfg.src_golden), false) : Promise.resolve(this.fallbackTexture),
+      cfg.src_night ? this.loadImageTexture(this.resolveAsset(cfg.src_night), false) : Promise.resolve(this.fallbackTexture),
+      cfg.normal_map ? this.loadImageTexture(this.resolveAsset(cfg.normal_map), false) : Promise.resolve(this.fallbackTexture),
+      cfg.emissive_map ? this.loadImageTexture(this.resolveAsset(cfg.emissive_map), false) : Promise.resolve(this.fallbackTexture),
+    ]);
 
     // 圖片比例跟螢幕不同（例如 banana3 的直式 9:16）時置中裁切，不拉伸
     const img = mainTex.image as { width?: number; height?: number } | undefined;
@@ -273,10 +270,10 @@ export class SpatialWindowPlayer {
       depthTest: true,
       uniforms: {
         uMap: { value: mainTex },
-        uDepthMap: { value: depthTex },
-        uHasDepthMap: { value: false },
-        uDepthScale: { value: 0 },
-        uDefaultEyePos: { value: this.offAxisCamera.defaultEyePos.clone() },
+        uGoldenMap: { value: goldenTex },
+        uHasGoldenMap: { value: Boolean(cfg.src_golden) },
+        uNightMap: { value: nightTex },
+        uHasNightMap: { value: Boolean(cfg.src_night) },
         uNormalMap: { value: normalTex },
         uHasNormalMap: { value: Boolean(cfg.normal_map) },
         uEmissiveMap: { value: emissiveTex },
@@ -294,11 +291,14 @@ export class SpatialWindowPlayer {
         uPlaneHeight: { value: size.height },
         uUvRect: { value: uvRect },
         uDayTint: { value: new THREE.Color(1, 1, 1) },
-        uNightTint: { value: new THREE.Color(1, 1, 1) },
+        uNightTint: { value: new THREE.Color(0.08, 0.11, 0.19) },
+        uGoldenFactor: { value: 0 },
         uNightFactor: { value: 0 },
-        uSunDir: { value: this.computeManualLightDir() },
+        uSunDir: { value: new THREE.Vector3(0.3, 0.7, 0.6).normalize() },
         uSunColor: { value: new THREE.Color('#fff5e0') },
         uSunStrength: { value: this.lightStrength },
+        uFogColor: { value: new THREE.Color('#b8cbe0') },
+        uFogAmount: { value: THREE.MathUtils.clamp(cfg.fog ?? 0, 0, 0.35) },
         uDebugView: { value: this.debugView },
       },
     });
@@ -529,9 +529,9 @@ export class SpatialWindowPlayer {
     return `${this.sceneBaseUrl}${relPath}`;
   }
 
-  /** 將 EnvironmentController 計算結果同步到所有 Shader、影片 playbackRate 與雨滴層 */
+  /** 將 EnvironmentController 計算結果同步到所有 Shader（24h 物理天空、多時段重打光、法線太陽方向） */
   private syncEnvironmentToScene(env: EnvironmentFrameState): void {
-    // 1. 24 小時漸層天空
+    // 1. 24 小時物理天空
     if (this.skyMesh) {
       const skyU = (this.skyMesh.material as THREE.ShaderMaterial).uniforms;
       skyU.uZenithColor.value.copy(env.zenithColor);
@@ -540,34 +540,30 @@ export class SpatialWindowPlayer {
       skyU.uSunScreenPos.value.copy(env.sunScreenPos);
       skyU.uSunGlowStrength.value = env.sunGlowStrength;
       skyU.uNightFactor.value = env.nightFactor;
+      if (skyU.uGoldenFactor) skyU.uGoldenFactor.value = env.goldenFactor;
       skyU.uCloudCover.value = env.cloudCoverNorm;
     }
 
-    // 2. 各層晝夜調色、（選配）打光與霧氣、風速 playbackRate
+    // 2. 各層多時段 AI 重打光混色、法線方向受光與遠景空氣透視
     for (const layer of this.layers) {
       const u = layer.material.uniforms;
-      u.uNightFactor.value = env.nightFactor;
-      u.uNightFactor.value = 0.0;
-      u.uDayTint.value.set(1, 1, 1);
-      u.uNightTint.value.set(1, 1, 1);
+      if (u.uGoldenFactor) u.uGoldenFactor.value = env.goldenFactor;
+      if (u.uNightFactor) u.uNightFactor.value = env.nightFactor;
+      if (u.uDayTint) u.uDayTint.value.copy(env.dayTint);
+      if (u.uNightTint) u.uNightTint.value.copy(env.nightTint);
       if (u.uSunDir) {
-        u.uSunDir.value.copy(this.computeManualLightDir());
-        u.uSunColor.value.set('#fff5e0');
+        u.uSunDir.value.copy(env.sunDir);
+      }
+      if (u.uSunColor) {
+        u.uSunColor.value.copy(env.sunColor);
       }
       if (u.uSunStrength) {
         u.uSunStrength.value = this.lightStrength;
       }
+      if (u.uFogColor) {
+        u.uFogColor.value.copy(env.fogColor);
+      }
     }
-  }
-
-  private computeManualLightDir(): THREE.Vector3 {
-    const rad = THREE.MathUtils.degToRad(this.lightAngleDeg);
-    return new THREE.Vector3(Math.sin(rad) * 0.85, 0.48, Math.cos(rad) * 0.65 + 0.35).normalize();
-  }
-
-  public setLightAngleDeg(deg: number): void {
-    this.lightAngleDeg = THREE.MathUtils.clamp(deg, -90, 90);
-    this.syncEnvironmentToScene(this.envController.getState());
   }
 
   public setLightStrength(strength: number): void {
@@ -741,7 +737,7 @@ export class SpatialWindowPlayer {
     for (const l of this.layers) {
       l.video?.pause();
       l.videoTexture?.dispose();
-      for (const key of ['uMap', 'uMainMap', 'uDepthMap', 'uNormalMap', 'uEmissiveMap']) {
+      for (const key of ['uMap', 'uMainMap', 'uGoldenMap', 'uNightMap', 'uDepthMap', 'uNormalMap', 'uEmissiveMap']) {
         const tex = l.material.uniforms[key]?.value as THREE.Texture | undefined;
         if (tex && tex !== this.fallbackTexture && tex !== l.videoTexture) tex.dispose();
       }
