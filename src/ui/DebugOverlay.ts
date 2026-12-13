@@ -276,7 +276,7 @@ export class DebugOverlay {
 
   private async loadSceneButtons(): Promise<void> {
     try {
-      const res = await fetch('./scenes/manifest.json');
+      const res = await fetch('./scenes/manifest.json', { cache: 'no-cache' });
       if (!res.ok) return;
       const list = (await res.json()) as Array<{ id: string; name: string }>;
       if (!Array.isArray(list) || list.length <= 1) return;

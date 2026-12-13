@@ -186,6 +186,7 @@ function layersFromLayersJson(
 function withDefaults(cfg: Partial<SceneConfig>, imported: boolean): SceneConfig {
   return {
     scene_id: cfg.scene_id ?? 'imported_scene',
+    asset_version: cfg.asset_version,
     overscan_ratio: cfg.overscan_ratio ?? 1.0,
     content_zoom: cfg.content_zoom ?? (imported ? DEFAULT_IMPORT_ZOOM : 1.0),
     screen_physical_size_m: cfg.screen_physical_size_m ?? DEFAULT_SCREEN_SIZE_M,
@@ -203,7 +204,7 @@ function withDefaults(cfg: Partial<SceneConfig>, imported: boolean): SceneConfig
 }
 
 async function fetchJson(url: string): Promise<unknown> {
-  const res = await fetch(url);
+  const res = await fetch(url, { cache: 'no-cache' });
   if (!res.ok) {
     throw new Error(`無法載入 ${url}：${res.status} ${res.statusText}`);
   }
