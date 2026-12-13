@@ -89,7 +89,8 @@ public/scenes/
    - 參考 `scripts/decompose_4k_banana3.py`：
      - `L1` / `L2` 生成 2K，`L3` / `L4` / `L5` 生成原生 4K `background="transparent"` 真 4 通道 RGBA。
      - `L1` 必須將山脊／天際線以上的天空摳成真透明 RGBA（零白邊），下方遠景雲海／海面維持不透明。
-     - 所有透明層執行 Alpha Edge Padding（邊緣色彩外擴 16px）消除深色毛邊。
+     - **純透明區強制歸零（防暗夜矩形殘影）**：以實心核心遮罩（`alpha >= 120`）向外膨脹 `18px` 作為有效物體區，區外所有背景像素 Alpha 強制設為 `0`，徹底清除 AI 去背在天空留下的 `alpha = 10~25` 微弱矩形塊。
+    - 所有透明層執行 Alpha Edge Padding（邊緣色彩外擴 16px）消除深色毛邊。
     - **依距離分級羽化**：遠中景（`L1`、`L2`）天際線／樹冠上緣 Alpha 做柔和羽化（`sigma ≈ 2.5px`），消除硬剪邊感；近景（`L3`、`L4`、`L5`）保持銳利不羽化。
 3. **Alpha 鎖定 3 時段重打光（共 10 張輕量純 RGB JPEG）**
    - 參考 `scripts/generate_time_variants.py`：
