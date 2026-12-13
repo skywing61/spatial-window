@@ -13,7 +13,7 @@ export class EyeTrackerInput {
   public readonly targetEye: THREE.Vector3;
   public readonly currentEye: THREE.Vector3;
   public source: EyeInputSource = 'camera';
-  public dynamicZEnabled = true;
+  public dynamicZEnabled = false;
 
   private maxOffsetX: number;
   private maxOffsetY: number;

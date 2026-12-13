@@ -93,8 +93,8 @@ export class DebugOverlay {
         <div class="hud-row">
           <span>追蹤距離 Z</span>
           <div class="hud-btn-group" style="align-items:center;">
-            <span class="hud-mono" style="color:#8fd3ff;font-weight:600;" data-role="fixed-z">0.68 m</span>
-            <button class="hud-btn active" data-action="toggle-dyn-z">動態測距</button>
+            <span class="hud-mono" style="color:#8fd3ff;font-weight:600;" data-role="fixed-z">0.68 m (固定)</span>
+            <button class="hud-btn" data-action="toggle-dyn-z">固定 0.68m</button>
           </div>
         </div>
         <div class="hud-row">
