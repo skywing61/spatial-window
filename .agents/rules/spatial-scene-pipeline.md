@@ -91,7 +91,8 @@ public/scenes/
      - 所有透明層執行 Alpha Edge Padding（邊緣色彩外擴 16px）消除深色毛邊。
 3. **Alpha 鎖定 3 時段重打光（共 10 張輕量純 RGB JPEG）**
    - 參考 `scripts/generate_time_variants.py`：
-     - 將 `L1..L5` 各自墊上中性灰底（`RGB(135,145,150)`）餵給 Nano Banana 3，產出像素 100% 對齊的 **`Golden`（全層濃郁暖橘夕陽）** 與 **`Night`（清冷銀藍月夜）**。
+     - 將 `L1..L5` 各自墊上中性灰底（`RGB(135,145,150)`）餵給 Nano Banana 3，產出像素 100% 對齊的 **`Golden`（全層均勻暖橘夕陽）** 與 **`Night`（清冷銀藍月夜）**。
+    - **重打光嚴禁局域炫光**：Prompt 必須明確禁止 `sun disc / lens flare / bright hazy glare / light bloom / god rays`，防止單層貼圖內出現不隨天空同步的假發光霧斑。
      - **嚴禁讓 AI 重算透明通道**：Python 以原層 Alpha 做 Edge Padding 後，縮放存成 `1920×1080` 純 RGB JPEG（`quality=90`）：`L1..L5_golden.jpg` 與 `L1..L5_night.jpg`。
      - 若為城市／建築夜景，額外對含建築的層（通常是 `L2` / `L3`）產出純黑底暖光窗戶遮罩 `L2_emissive.jpg`。
 4. **產出近景法線圖與 4K WebP 封裝**
