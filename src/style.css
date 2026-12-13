@@ -84,6 +84,16 @@ body,
   font-size: 13px;
   letter-spacing: 0.2px;
   color: #8fd3ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-header-actions {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-shrink: 0;
 }
 
 .hud-badge {
@@ -93,6 +103,8 @@ body,
   border-radius: 4px;
   background: rgba(143, 211, 255, 0.16);
   color: #bfe6ff;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .hud-btn {
@@ -103,6 +115,8 @@ body,
   border-radius: 5px;
   padding: 3px 8px;
   font-size: 11px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .hud-btn:hover {

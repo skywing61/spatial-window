@@ -634,6 +634,33 @@ export class SpatialWindowPlayer {
     this.rebuildCoverage();
   }
 
+  public getOverscanRatio(): number {
+    return this.config?.overscan_ratio ?? 1.09;
+  }
+
+  /** 即時調整畫面外擴倍率（同步重算各層與天空尺寸及不露邊安全範圍） */
+  public setOverscanRatio(ratio: number): void {
+    if (!this.config || !this.offAxisCamera) return;
+    this.config.overscan_ratio = THREE.MathUtils.clamp(ratio, 1.02, 1.4);
+    for (const layer of this.layers) {
+      layer.effectiveOverscan = this.computeEffectiveOverscan(layer.config);
+      const z = layer.isPlane ? layer.baseZ * Math.max(this.depthMultiplier, 0.1) : layer.baseZ;
+      const size = this.offAxisCamera.computeLayerWorldSize(z, layer.effectiveOverscan);
+      layer.mesh.scale.setScalar(size.width / layer.baseWidth);
+    }
+    if (this.skyMesh) {
+      const farthestLayer = this.layers.reduce<LayerRuntime | null>(
+        (acc, cur) => (!acc || cur.baseZ < acc.baseZ ? cur : acc),
+        null,
+      );
+      this.skyOverscan = (farthestLayer?.effectiveOverscan ?? this.config.overscan_ratio) * 1.12;
+      const z = this.skyBaseZ * Math.max(this.depthMultiplier, 0.1);
+      const size = this.offAxisCamera.computeLayerWorldSize(z, this.skyOverscan);
+      this.skyMesh.scale.setScalar(size.width / this.skyBaseWidth);
+    }
+    this.rebuildCoverage();
+  }
+
   public setDebugView(mode: DebugViewMode): void {
     this.debugView = mode;
     for (const layer of this.layers) {

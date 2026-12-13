@@ -1,11 +1,11 @@
-import type { DebugViewMode, SpatialWindowPlayer } from '../core/SpatialWindowPlayer';
+import type { SpatialWindowPlayer } from '../core/SpatialWindowPlayer';
 
 /**
  * 精簡 Debug 面板：
- * - FPS、全螢幕與收合切換
- * - 24 小時阿里山對時時間軸 + 4 時段快捷鍵（清晨 / 正午 / 黃昏 / 月夜）
- * - 人臉追蹤狀態、鏡頭預覽、動態測距 Z、追蹤靈敏度
- * - 法線光強、層間深度、RGB / Normal / Alpha 通道檢視
+ * - FPS、全螢幕與收合（單行不換行）
+ * - 動態場景切換（多場景時自動顯示）
+ * - 24 小時對時時間軸 + 4 時段快捷鍵（清晨 / 正午 / 黃昏 / 月夜）
+ * - 人臉追蹤狀態、鏡頭預覽、動態測距 Z、追蹤靈敏度、畫面外擴 (overscan_ratio)
  */
 export class DebugOverlay {
   private readonly container: HTMLElement;
@@ -22,6 +22,8 @@ export class DebugOverlay {
   private timeReadout!: HTMLElement;
   private timeSlider!: HTMLInputElement;
   private liveTimeBtn!: HTMLButtonElement;
+  private overscanSlider!: HTMLInputElement;
+  private overscanVal!: HTMLElement;
   private isDraggingTime = false;
   private previewVisible = false;
   private readonly onFullscreenSyncBound: () => void;
@@ -38,10 +40,11 @@ export class DebugOverlay {
   }
 
   private renderMarkup(): void {
+    const initOverscan = this.player.getOverscanRatio();
     this.container.innerHTML = `
       <div class="hud-header">
-        <span class="hud-title">Spatial Window · RK3588</span>
-        <div style="display:flex;gap:6px;align-items:center;">
+        <span class="hud-title">Spatial Window</span>
+        <div class="hud-header-actions">
           <span class="hud-badge" data-role="fps">60 FPS</span>
           <button class="hud-btn" data-action="fullscreen">全螢幕</button>
           <button class="hud-btn" data-action="toggle-hud">收合</button>
@@ -100,35 +103,17 @@ export class DebugOverlay {
           <span class="hud-mono" data-role="sensitivity-val">1.00×</span>
         </div>
         <div class="hud-row">
+          <span>畫面外擴</span>
+          <input class="hud-slider" type="range" min="1.02" max="1.35" step="0.01" value="${initOverscan.toFixed(2)}" data-input="overscan" />
+          <span class="hud-mono" data-role="overscan-val">${initOverscan.toFixed(2)}×</span>
+        </div>
+        <div class="hud-row">
           <span>安全範圍</span>
           <span class="hud-mono" data-role="safe-zone">--</span>
         </div>
         <div class="hud-row">
           <span>渲染開銷</span>
           <span class="hud-mono" data-role="gpu">0 calls · 0 tris</span>
-        </div>
-
-        <div class="hud-divider"></div>
-
-        <div class="hud-row">
-          <span>法線光強</span>
-          <input class="hud-slider" type="range" min="0" max="1.4" step="0.05" value="0.45" data-input="light-strength" />
-          <span class="hud-mono" data-role="light-strength-val">45%</span>
-        </div>
-
-        <div class="hud-row">
-          <span>層間深度</span>
-          <input class="hud-slider" type="range" min="0" max="2" step="0.05" value="1" data-input="depth" />
-          <span class="hud-mono" data-role="depth-val">1.00×</span>
-        </div>
-
-        <div class="hud-row">
-          <span>通道檢視</span>
-          <div class="hud-btn-group">
-            <button class="hud-btn active" data-view="0">RGB</button>
-            <button class="hud-btn" data-view="2">Normal</button>
-            <button class="hud-btn" data-view="3">Alpha</button>
-          </div>
         </div>
       </div>
     `;
@@ -141,6 +126,8 @@ export class DebugOverlay {
     this.previewCanvas = this.container.querySelector('[data-role="cam-preview"]')!;
     this.eyeReadout = this.container.querySelector('[data-role="eye"]')!;
     this.fixedZReadout = this.container.querySelector('[data-role="fixed-z"]')!;
+    this.overscanSlider = this.container.querySelector('[data-input="overscan"]')!;
+    this.overscanVal = this.container.querySelector('[data-role="overscan-val"]')!;
     this.safeZoneReadout = this.container.querySelector('[data-role="safe-zone"]')!;
     this.gpuReadout = this.container.querySelector('[data-role="gpu"]')!;
   }
@@ -209,15 +196,6 @@ export class DebugOverlay {
       this.player.getFaceTracker().setPreviewCanvas(this.previewVisible ? this.previewCanvas : null);
     });
 
-    // 法線方向光強度
-    const lightStrSlider = this.container.querySelector('[data-input="light-strength"]') as HTMLInputElement;
-    const lightStrVal = this.container.querySelector('[data-role="light-strength-val"]')!;
-    lightStrSlider.addEventListener('input', () => {
-      const v = Number(lightStrSlider.value);
-      this.player.setLightStrength(v);
-      lightStrVal.textContent = `${Math.round(v * 100)}%`;
-    });
-
     // 動態距離 Z 開關
     const dynZBtn = this.container.querySelector('[data-action="toggle-dyn-z"]') as HTMLButtonElement;
     dynZBtn.addEventListener('click', () => {
@@ -236,24 +214,13 @@ export class DebugOverlay {
       sensVal.textContent = `${v.toFixed(2)}×`;
     });
 
-    // 層間深度
-    const depthSlider = this.container.querySelector('[data-input="depth"]') as HTMLInputElement;
-    const depthVal = this.container.querySelector('[data-role="depth-val"]')!;
-    depthSlider.addEventListener('input', () => {
-      const v = Number(depthSlider.value);
-      this.player.setDepthMultiplier(v);
-      depthVal.textContent = `${v.toFixed(2)}×`;
+    // 畫面外擴（overscan_ratio）即時調整
+    this.overscanSlider.addEventListener('input', () => {
+      const v = Number(this.overscanSlider.value);
+      this.player.setOverscanRatio(v);
+      this.overscanVal.textContent = `${v.toFixed(2)}×`;
+      this.refreshStats();
     });
-
-    // 通道檢視
-    const viewBtns = Array.from(this.container.querySelectorAll<HTMLButtonElement>('[data-view]'));
-    for (const btn of viewBtns) {
-      btn.addEventListener('click', () => {
-        const mode = Number(btn.dataset.view) as DebugViewMode;
-        this.player.setDebugView(mode);
-        for (const b of viewBtns) b.classList.toggle('active', b === btn);
-      });
-    }
   }
 
   private refreshStats(): void {
@@ -311,6 +278,9 @@ export class DebugOverlay {
         btn.dataset.scene = item.id;
         btn.addEventListener('click', async () => {
           await this.player.loadScene(`./scenes/${item.id}/scene_config.json`);
+          const nextOverscan = this.player.getOverscanRatio();
+          this.overscanSlider.value = nextOverscan.toFixed(2);
+          this.overscanVal.textContent = `${nextOverscan.toFixed(2)}×`;
           for (const b of Array.from(group.querySelectorAll('button'))) {
             b.classList.toggle('active', b === btn);
           }
