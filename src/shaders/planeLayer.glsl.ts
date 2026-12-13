@@ -81,7 +81,7 @@ export const planeLayerFragmentShader = /* glsl */ `
     vec4 tex = texture2D(uMap, vUv);
     float pulse = 1.0 - uAlphaPulse * (0.5 - 0.5 * sin(3.0 * (uTime * uOmega + uPhase)));
     float alpha = tex.a * uOpacity * pulse;
-    if (alpha < 0.002) {
+    if (alpha < 0.03) {
       discard;
     }
 
