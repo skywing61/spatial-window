@@ -45,9 +45,11 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
       ${colorGradeGlsl}
 
       float hash21(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      vec2 hash22(vec2 p) {
+        return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453123);
       }
 
       float vnoise(vec2 p) {
@@ -74,23 +76,27 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
         return v;
       }
 
-      // 單層真實圓形星野（每格隨機偏移＋徑向光暈衰減，絕無方塊像素感）
+      // 單層真實針尖圓形星野（嚴格限制於格子安全半徑內平滑歸零，數學上 100% 零切邊）
       vec3 starLayer(vec2 uv, vec2 scale, float threshold, float sizePow, float timeOffset) {
         vec2 st = uv * scale;
         vec2 id = floor(st);
         vec2 f = fract(st) - 0.5;
         float rnd = hash21(id + timeOffset);
         if (rnd < threshold) return vec3(0.0);
-        // 隨機微偏移，避免星點排成規則網格
-        vec2 jitter = (vec2(hash21(id + 17.1), hash21(id + 53.7)) - 0.5) * 0.62;
+        // 偏移限制於 ±0.20，確保距離格子邊緣 (±0.5) 至少留有 0.30 安全餘裕
+        vec2 jitter = (hash22(id + timeOffset * 3.7) - 0.5) * 0.40;
         vec2 d = f - jitter;
-        float dist2 = dot(d, d);
+        float dist = length(d);
+        // 在 r = 0.27 處強制歸零（< 0.30 安全半徑），徹底杜絕任何格子切邊
+        float cellMask = smoothstep(0.27, 0.04, dist);
+        if (cellMask <= 0.0) return vec3(0.0);
+        float dist2 = dist * dist;
         float core = exp(-dist2 * sizePow);
-        float halo = exp(-dist2 * (sizePow * 0.14)) * 0.22;
-        float twinkle = 0.72 + 0.28 * sin(uTime * (1.2 + fract(rnd * 19.3) * 3.2) + rnd * 62.8);
-        float mag = smoothstep(threshold, 1.0, rnd);
+        float halo = exp(-dist2 * (sizePow * 0.24)) * 0.14;
+        float twinkle = 0.75 + 0.25 * sin(uTime * (1.2 + fract(rnd * 19.3) * 3.0) + rnd * 62.8);
+        float mag = pow(smoothstep(threshold, 1.0, rnd), 1.35);
         vec3 tint = mix(vec3(0.76, 0.88, 1.0), vec3(1.0, 0.93, 0.80), fract(rnd * 91.7));
-        return tint * (core + halo) * mag * twinkle;
+        return tint * (core + halo) * cellMask * mag * twinkle;
       }
 
       void main() {
@@ -135,9 +141,9 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
           float mw = exp(-mwDist * 6.8) * (0.45 + 0.55 * vnoise(vUv * 16.0)) * starVis * horizonFade * 0.065;
           col += vec3(0.32, 0.46, 0.72) * mw;
 
-          // 微星層（細密針尖星點）與亮星層（略帶柔和光暈）
-          vec3 fineStars = starLayer(vUv, vec2(170.0, 96.0), 0.945, 95.0, 3.1) * 0.72;
-          vec3 brightStars = starLayer(vUv, vec2(78.0, 44.0), 0.968, 115.0, 29.7) * 1.15;
+          // 微星層（細密針尖星點）與亮星層（清透小亮星，零切邊）
+          vec3 fineStars = starLayer(vUv, vec2(260.0, 146.0), 0.955, 360.0, 3.1) * 0.68;
+          vec3 brightStars = starLayer(vUv, vec2(140.0, 79.0), 0.978, 420.0, 29.7) * 1.05;
           col += (fineStars + brightStars) * starVis * horizonFade;
         }
 
