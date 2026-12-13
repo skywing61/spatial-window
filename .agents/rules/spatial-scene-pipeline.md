@@ -23,7 +23,7 @@
 ### 2.1 視窗與攝影機基準（寫死於 `scene_config.json`）
 ```json
 {
-  "overscan_ratio": 1.18,
+  "overscan_ratio": 1.22,
   "content_zoom": 1.0,
   "screen_physical_size_m": [0.95, 0.53],
   "default_eye_pos_m": [0.0, 0.0, 0.68],
@@ -35,8 +35,8 @@
   }
 }
 ```
+- **22% 真實外擴（Outpainting）為強制標準**：所有新場景必須先將原始構圖四周向外擴繪 **22%**（`overscan_ratio = 1.22`）再拆層。中心視角看到的是 **100% 完整原始構圖（不放大、不裁切左右邊界）**，左右擺頭或大角度走動時，窗框外隱藏的 22% 延伸風景會自然滑入，提供約 **±11 cm**（42 吋大窗上極為寬裕）的零露邊視差行程。
 - **自動 1:1 行程對齊**：播放器 `SpatialWindowPlayer.rebuildCoverage()` 會依 `overscan_ratio` 自動算出安全邊界並同步至 `EyeTrackerInput.setSafeBounds()`，**換任何場景都不需要手動調整移動量或靈敏度**。
-- 若該場景有執行 25% 四周外擴（Outpainting），`overscan_ratio` 改設 `1.25` 即可自動放大安全走動範圍。
 
 ### 2.2 標準 5 層構圖與固定 `z_base` 視差預算（在 `e_z = 0.68 m`）
 
@@ -82,8 +82,9 @@ public/scenes/
 
 每個新場景存放於 `public/scenes/<scene_id>/`，產出流程嚴格照以下 5 步執行（使用 `models/gemini-nano-banana-3`，API 併發上限 **3**）：
 
-1. **準備母圖（無提供時自動生成）**
-   - 產出 `16:9` 原生 4K 均勻自然光底圖至 `raw_assets/<scene_id>_master.jpg`，確認符合 2.3 構圖鐵律（5 個清楚景深層次、無窗框、無連貫馬路）。
+1. **準備母圖並執行 22% 四周外擴（Outpainting）**
+   - 先產出（或讀取使用者提供的）16:9 均勻自然光原始構圖，確保符合 2.3 構圖鐵律（5 個清楚景深層次、無窗框、無連貫馬路）。
+   - **22% 外擴步驟**：用 Python 將原圖等比置中貼入擴大 `1.22×` 的 16:9 畫布（四周外圍留明確純色／棋盤擴繪邊框），呼叫 `gemini-nano-banana-3`（`4K`）執行無縫四周擴繪（Outpainting），**嚴格保留中央 100% 原始構圖與比例不變**，並肉眼驗收四周延伸自然無接縫線，存為 `raw_assets/<scene_id>_overscan.png` 作為後續所有拆層的唯一母圖。
 2. **原生 5 層 RGBA 拆層 + 背景自動補全（Inpainting）**
    - 參考 `scripts/decompose_4k_banana3.py`：
      - `L1` / `L2` 生成 2K，`L3` / `L4` / `L5` 生成原生 4K `background="transparent"` 真 4 通道 RGBA。
