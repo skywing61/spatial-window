@@ -380,25 +380,40 @@ export class EnvironmentController {
       0.95,
     );
 
-    // 四段平滑天色（正午高山自然天青＋淡霧地平線 / 晨昏晚霞 / 深夜墨藍）
+    // 區分「清晨金黃日出 (上午)」與「黃昏暖橘夕陽 (下午)」，在正午 10~14 時平順切換
+    const afternoonBlend = THREE.MathUtils.smoothstep(localHour, 10, 14);
+    const morningFactor = goldenFactor * (1 - afternoonBlend);
+    const eveningFactor = goldenFactor * afternoonBlend;
+
+    // 分段大氣天色（正午高山天青 / 清晨金黃日出 / 黃昏晚霞 / 深夜墨藍）
     const dayZenith = new THREE.Color('#4b84c4');
-    const duskZenith = new THREE.Color('#2d3e6e');
+    const dawnZenith = new THREE.Color('#4674ad');
+    const duskZenith = new THREE.Color('#324878');
     const nightZenith = new THREE.Color('#050b18');
 
     const dayHorizon = new THREE.Color('#dfeaf2');
-    const duskHorizon = new THREE.Color('#f0a274');
+    const dawnHorizon = new THREE.Color('#ffe0a3');
+    const duskHorizon = new THREE.Color('#f2a46f');
     const nightHorizon = new THREE.Color('#14233b');
 
     this.state.zenithColor.lerpColors(dayZenith, nightZenith, nightFactor);
-    this.state.zenithColor.lerp(duskZenith, goldenFactor * 0.65);
+    this.state.zenithColor.lerp(dawnZenith, morningFactor * 0.72);
+    this.state.zenithColor.lerp(duskZenith, eveningFactor * 0.68);
 
     this.state.horizonColor.lerpColors(dayHorizon, nightHorizon, nightFactor);
-    this.state.horizonColor.lerp(duskHorizon, goldenFactor * 0.82);
+    this.state.horizonColor.lerp(dawnHorizon, morningFactor * 0.88);
+    this.state.horizonColor.lerp(duskHorizon, eveningFactor * 0.82);
 
-    this.state.glowColor.lerpColors(new THREE.Color('#fff3d6'), new THREE.Color('#ff8447'), goldenFactor);
+    this.state.glowColor
+      .set('#fff5dc')
+      .lerp(new THREE.Color('#ffdc7d'), morningFactor)
+      .lerp(new THREE.Color('#ff984f'), eveningFactor);
 
+    // 保留充足 G 通道避免與 Golden 貼圖相乘後變血紅：日出為明亮香檳金黃，夕陽為溫潤蜜橘金
     this.state.sunColor
-      .lerpColors(new THREE.Color('#fff5e0'), new THREE.Color('#ff8a4c'), goldenFactor * 0.9)
+      .set('#fff8ea')
+      .lerp(new THREE.Color('#ffe89c'), morningFactor * 0.92)
+      .lerp(new THREE.Color('#ffc478'), eveningFactor * 0.88)
       .lerp(new THREE.Color('#4d6896'), nightFactor * 0.85);
 
     this.state.ambientColor

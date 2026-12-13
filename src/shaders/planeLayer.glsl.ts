@@ -133,15 +133,17 @@ export const planeLayerFragmentShader = /* glsl */ `
 
       vec3 sunLin = swSrgbToLinear(uSunColor);
       float effectiveStrength = uSunStrength * mix(1.0, 0.95, uNightFactor);
-      float relief = mix(0.46, 1.66, ndotl);
+      float relief = mix(0.46, 1.64, ndotl);
       vec3 shadowTint = mix(vec3(0.68, 0.78, 0.94), vec3(0.54, 0.65, 0.92), uNightFactor);
-      vec3 litTint = mix(sunLin * 1.46, vec3(0.95, 1.15, 1.55), uNightFactor);
+      // 保留適度白平衡避免跟 Golden 貼圖雙重相乘後色偏爆紅，呈現自然亮金色受光
+      vec3 dayLit = mix(vec3(1.0), sunLin, 0.68) * 1.42;
+      vec3 litTint = mix(dayLit, vec3(0.95, 1.15, 1.55), uNightFactor);
       vec3 shadeTint = mix(shadowTint, litTint, ndotl);
       lin *= mix(vec3(1.0), shadeTint * relief, clamp(effectiveStrength * 0.85, 0.0, 1.0));
 
-      vec3 rimCol = mix(sunLin * 0.85, vec3(0.50, 0.68, 1.08), uNightFactor);
+      vec3 rimCol = mix(mix(vec3(1.0), sunLin, 0.75) * 0.72, vec3(0.50, 0.68, 1.08), uNightFactor);
       vec3 rimBase = lin + vec3(0.012) * mix(1.6, 0.55, uNightFactor);
-      lin += rimBase * rimCol * rim * effectiveStrength * 1.32;
+      lin += rimBase * rimCol * rim * effectiveStrength * 1.28;
     }
 
     // 4. 遠景層垂直梯度空氣透視融合（雲海處輕微、越靠近遠山山脊頂部與邊緣越自然融入地平線天色）
