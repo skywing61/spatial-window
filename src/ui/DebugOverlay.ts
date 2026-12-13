@@ -60,9 +60,9 @@ export class DebugOverlay {
         </div>
         <div class="hud-row">
           <div class="hud-btn-group" style="width:100%;justify-content:space-between;">
-            <button class="hud-btn" data-preset-hour="6.2">清晨</button>
+            <button class="hud-btn" data-preset-hour="6.6">清晨</button>
             <button class="hud-btn" data-preset-hour="12.0">正午</button>
-            <button class="hud-btn" data-preset-hour="17.2">黃昏</button>
+            <button class="hud-btn" data-preset-hour="16.75">黃昏</button>
             <button class="hud-btn" data-preset-hour="22.0">月夜</button>
           </div>
         </div>
