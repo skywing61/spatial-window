@@ -48,6 +48,11 @@ export class DebugOverlay {
         </div>
       </div>
       <div class="hud-body">
+        <div class="hud-row" data-role="scene-row" style="display:none;">
+          <span>場景切換</span>
+          <div class="hud-btn-group" data-role="scene-list"></div>
+        </div>
+
         <div class="hud-row">
           <span>對時光照</span>
           <div class="hud-btn-group" style="align-items:center;">
@@ -158,6 +163,9 @@ export class DebugOverlay {
       const collapsed = this.container.classList.toggle('collapsed');
       toggleBtn.textContent = collapsed ? '展開' : '收合';
     });
+
+    // 動態讀取 public/scenes/manifest.json 產生場景切換按鈕（新增場景免改前端碼）
+    void this.loadSceneButtons();
 
     // 24 小時時間軸拖曳與快捷時段
     const presetBtns = Array.from(this.container.querySelectorAll<HTMLButtonElement>('[data-preset-hour]'));
@@ -281,6 +289,39 @@ export class DebugOverlay {
     this.safeZoneReadout.textContent =
       `±${Math.round(s.safeZone.maxX * 100)} / ±${Math.round(s.safeZone.maxY * 100)} cm`;
     this.gpuReadout.textContent = `${s.drawCalls} calls · ${s.triangles} tris`;
+  }
+
+  private async loadSceneButtons(): Promise<void> {
+    try {
+      const res = await fetch('./scenes/manifest.json');
+      if (!res.ok) return;
+      const list = (await res.json()) as Array<{ id: string; name: string }>;
+      if (!Array.isArray(list) || list.length <= 1) return;
+
+      const row = this.container.querySelector<HTMLElement>('[data-role="scene-row"]');
+      const group = this.container.querySelector<HTMLElement>('[data-role="scene-list"]');
+      if (!row || !group) return;
+
+      const currentId = this.player.getStats().sceneId;
+      group.innerHTML = '';
+      for (const item of list) {
+        const btn = document.createElement('button');
+        btn.className = `hud-btn${item.id === currentId ? ' active' : ''}`;
+        btn.textContent = item.name;
+        btn.dataset.scene = item.id;
+        btn.addEventListener('click', async () => {
+          await this.player.loadScene(`./scenes/${item.id}/scene_config.json`);
+          for (const b of Array.from(group.querySelectorAll('button'))) {
+            b.classList.toggle('active', b === btn);
+          }
+          this.refreshStats();
+        });
+        group.appendChild(btn);
+      }
+      row.style.display = '';
+    } catch {
+      // 忽略清單讀取失敗，維持單場景運作
+    }
   }
 
   private syncFullscreenVisibility(): void {
