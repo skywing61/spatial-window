@@ -46,7 +46,7 @@
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | **Sky** | 24h 物理天空（自動建立於 `L1 - 0.05m`） | `-40.05 m` | `0.98` | `5` | — | 引擎自動管理，與 `L1` 100% 鎖死同步 |
 | **`L1`** | 極遠景（遠山、純白雲海、海平線）；**天空必須摳成真透明 RGBA，且嚴禁殘留任何中景深綠樹冠（防與 L2 疊影）** | **`-40.0 m`** | `0.98` | `10` | **`0.18`** | `L1.webp` + `L1_golden.jpg` + `L1_night.jpg` |
-| **`L2`** | 中景主體（山谷森林、城市天際線、對岸建築群）；**底部須延伸至畫面底緣防斷層** | **`-2.50 m`** | `0.79` | `16` | **`0.05`** | `L2.webp` + `L2_golden.jpg` + `L2_night.jpg`（城市加 `L2_emissive.jpg`） |
+| **`L2`** | 中景主體（山谷森林、城市天際線、對岸建築群）；**底部須延伸至畫面底緣防斷層** | **`-2.50 m`** | `0.79` | `16` | **`0.05`** | `L2.webp` + `L2_golden.jpg` + `L2_night.jpg` + **`L2_normal.webp`**（城市加 `L2_emissive.jpg`） |
 | **`L3`** | 次近景主體（兩側樹幹、次近建築、中近山坡）；**垂直柱體須貼底至 `y=max` 防漂浮** | **`-1.10 m`** | `0.62` | `22` | `0` | `L3.webp` + `L3_golden.jpg` + `L3_night.jpg` + `L3_normal.webp` |
 | **`L4`** | 主近景視覺焦點（近處主樹幹、屋簷、涼亭柱）；**貼底防漂浮** | **`-0.55 m`** | `0.45` | `26` | `0` | `L4.webp` + `L4_golden.jpg` + `L4_night.jpg` + `L4_normal.webp` |
 | **`L5`** | 極近景窗邊錨點（僅限角落樹蕨、垂掛枝葉、櫻花枝；**嚴禁把底部橫條地面放進 L5，避免橫切 L3/L4 樹根斷層**） | **`-0.18 m`** | `0.21` | `30` | `0` | `L5.webp` + `L5_golden.jpg` + `L5_night.jpg` + `L5_normal.webp` + 輕微 `sway: 0.0035` |
@@ -72,7 +72,7 @@ public/scenes/
         ├── L1.webp .. L5.webp         # 5 層 4K/2K 去背 RGBA 主圖（L1 天空真透明）
         ├── L1_golden.jpg .. L5_golden.jpg   # 5 層黃昏重打光 RGB（共用主圖 Alpha）
         ├── L1_night.jpg .. L5_night.jpg     # 5 層月夜重打光 RGB（共用主圖 Alpha）
-        ├── L3_normal.webp .. L5_normal.webp # 3 層近景切線空間法線圖
+        ├── L2_normal.webp .. L5_normal.webp # 4 層中／近景切線空間法線圖（含中景森林／建物受光）
         └── L2_emissive.jpg            # （選配）城市建築夜間窗戶自發光遮罩
 ```
 
@@ -98,9 +98,9 @@ public/scenes/
     - **重打光嚴禁局域炫光**：Prompt 必須明確禁止 `sun disc / lens flare / bright hazy glare / light bloom / god rays`，防止單層貼圖內出現不隨天空同步的假發光霧斑。
      - **嚴禁讓 AI 重算透明通道**：Python 以原層 Alpha 做 Edge Padding 後，縮放存成 `1920×1080` 純 RGB JPEG（`quality=90`）：`L1..L5_golden.jpg` 與 `L1..L5_night.jpg`。
      - 若為城市／建築夜景，額外對含建築的層（通常是 `L2` / `L3`）產出純黑底暖光窗戶遮罩 `L2_emissive.jpg`。
-4. **產出近景法線圖與 4K WebP 封裝**
-   - 為 `L3`、`L4`、`L5` 產出像素對齊的 OpenGL 切線空間法線圖（正面朝向相機為 `RGB(128,128,255)`）。
-   - 將 `L1..L5` 主圖與 `L3..L5_normal` 全數轉存為高品質 WebP（`quality=92, method=4`），刪除中間暫存與未壓縮 PNG，使單一場景總體積控制在 **5～8 MB**。
+4. **產出中近景法線圖與 4K WebP 封裝**
+   - 為 **`L2`、`L3`、`L4`、`L5`** 產出像素對齊的 OpenGL 切線空間法線圖（正面朝向相機為 `RGB(128,128,255)`，確認 `+X` 朝右一致；`L2` 建議減低低頻全域偏向以保留樹冠／建築立體受光）。
+   - 將 `L1..L5` 主圖與 `L2..L5_normal` 全數轉存為高品質 WebP（`quality=92, method=4`），刪除中間暫存與未壓縮 PNG，使單一場景總體積控制在 **5～8 MB**。
 5. **自動註冊與部署**
    - 產出 `public/scenes/<scene_id>/scene_config.json`（套用第 2 節標準參數）。
    - 將新場景 `{ "id": "<scene_id>", "name": "<中文名>", "location": "<英文地點>" }` 加入 `public/scenes/manifest.json`（HUD 會自動出現場景切換鈕，無需改前端程式）。

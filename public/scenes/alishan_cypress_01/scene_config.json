@@ -1,6 +1,6 @@
 {
   "scene_id": "alishan_cypress_01",
-  "asset_version": 10,
+  "asset_version": 11,
   "overscan_ratio": 1.22,
   "content_zoom": 1.0,
   "screen_physical_size_m": [0.95, 0.53],
@@ -42,6 +42,7 @@
       "src": "layers/L2.webp",
       "src_golden": "layers/L2_golden.jpg",
       "src_night": "layers/L2_night.jpg",
+      "normal_map": "layers/L2_normal.webp",
       "fog": 0.05,
       "z_base": -2.5,
       "render_order": 16

@@ -315,8 +315,22 @@ export class SpatialWindowPlayer {
         uGoldenFactor: { value: 0 },
         uMorningFactor: { value: 0 },
         uNightFactor: { value: 0 },
-        uNightExposure: { value: cfg.id === 'L5' ? 0.32 : cfg.id === 'L4' ? 0.18 : cfg.id === 'L3' ? 0.19 : 0.0 },
-        uNightRimScale: { value: cfg.id === 'L5' ? 1.18 : cfg.id === 'L4' ? 0.78 : 0.85 },
+        uNightExposure: {
+          value:
+            cfg.id === 'L5'
+              ? 0.28
+              : cfg.id === 'L4'
+                ? 0.21
+                : cfg.id === 'L3'
+                  ? 0.19
+                  : cfg.id === 'L2'
+                    ? 0.135
+                    : 0.16,
+        },
+        uNightRimScale: {
+          value:
+            cfg.id === 'L5' ? 1.12 : cfg.id === 'L4' ? 0.90 : cfg.id === 'L3' ? 0.85 : 0.22,
+        },
         uSunDir: { value: new THREE.Vector3(0.3, 0.7, 0.6).normalize() },
         uSunColor: { value: new THREE.Color('#fff5e0') },
         uSunStrength: { value: this.lightStrength },

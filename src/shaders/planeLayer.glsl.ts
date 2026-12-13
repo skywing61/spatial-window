@@ -138,15 +138,16 @@ export const planeLayerFragmentShader = /* glsl */ `
 
       vec3 sunLin = swSrgbToLinear(uSunColor);
       float effectiveStrength = uSunStrength * mix(1.0, 0.92, uNightFactor);
-      float relief = mix(0.46, 1.64, ndotl);
+      float midSoft = smoothstep(0.01, 0.05, uFogAmount);
+      float relief = mix(mix(0.46, 0.56, midSoft), mix(1.64, 1.48, midSoft), ndotl);
       vec3 shadowTint = mix(vec3(0.68, 0.78, 0.94), vec3(0.54, 0.65, 0.92), uNightFactor);
       // 保留適度白平衡避免跟 Golden 貼圖雙重相乘後色偏爆紅，呈現自然亮金色受光
       vec3 dayLit = mix(vec3(1.0), sunLin, 0.55) * 1.38;
       vec3 litTint = mix(dayLit, vec3(0.92, 1.10, 1.48), uNightFactor);
       vec3 shadeTint = mix(shadowTint, litTint, ndotl);
-      lin *= mix(vec3(1.0), shadeTint * relief, clamp(effectiveStrength * 0.78, 0.0, 1.0));
+      lin *= mix(vec3(1.0), shadeTint * relief, clamp(effectiveStrength * mix(0.78, 0.68, midSoft), 0.0, 1.0));
 
-      float rimScale = mix(1.0, uNightRimScale, uNightFactor);
+      float rimScale = mix(1.0 - midSoft * 0.82, uNightRimScale, uNightFactor);
       vec3 rimCol = mix(mix(vec3(1.0), sunLin, 0.62) * 0.70, vec3(0.48, 0.65, 1.05), uNightFactor);
       vec3 rimBase = lin + vec3(0.010) * mix(1.5, 0.55, uNightFactor);
       lin += rimBase * rimCol * rim * effectiveStrength * rimScale;
