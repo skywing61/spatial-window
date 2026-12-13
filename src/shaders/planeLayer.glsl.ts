@@ -128,9 +128,12 @@ export const planeLayerFragmentShader = /* glsl */ `
       lin *= mix(vec3(1.0), shadeTint * relief, effectiveStrength * 0.58);
     }
 
-    // 4. 遠景層微弱天際空氣透視融合（讓遠山與天空色溫一致）
+    // 4. 遠景層垂直梯度空氣透視融合（雲海處輕微、越靠近遠山山脊頂部與邊緣越自然融入地平線天色）
     if (uFogAmount > 0.001) {
-      lin = mix(lin, uFogColor, clamp(uFogAmount, 0.0, 0.35));
+      float ridgeGrad = smoothstep(0.28, 0.72, vUv.y);
+      float edgeSoft = (1.0 - smoothstep(0.65, 0.98, alpha)) * 0.35;
+      float fogMix = clamp(uFogAmount * mix(0.45, 2.15, ridgeGrad) + edgeSoft * uFogAmount * 2.0, 0.0, 0.52);
+      lin = mix(lin, uFogColor, fogMix);
     }
 
     // 5. 夜間自發光（城市窗景用）

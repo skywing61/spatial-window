@@ -77,35 +77,35 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
       void main() {
         float h = clamp(vUv.y, 0.0, 1.0);
 
-        // 1. 三段大氣漸層（地平線薄霧帶 → 中天過渡 → 天頂）
-        vec3 midSky = mix(uHorizonColor, uZenithColor, 0.42);
-        vec3 col = mix(uHorizonColor, midSky, smoothstep(0.32, 0.68, h));
-        col = mix(col, uZenithColor, smoothstep(0.60, 0.98, h));
+        // 1. 三段大氣漸層：山脊高度 (h <= 0.58) 保持柔和地平線霧氣色，往上再平順過渡至清澈天頂
+        vec3 midSky = mix(uHorizonColor, uZenithColor, 0.36);
+        vec3 col = mix(uHorizonColor, midSky, smoothstep(0.46, 0.74, h));
+        col = mix(col, uZenithColor, smoothstep(0.68, 1.0, h));
 
         // 2. 太陽 Mie 散射柔和光暈（無硬邊白球）
         vec2 aspectDelta = (vUv - uSunScreenPos) * vec2(1.777, 1.0);
         float sunDist = length(aspectDelta);
-        float wideGlow = exp(-sunDist * 2.2) * uSunGlowStrength * 0.68;
-        float tightGlow = exp(-sunDist * 6.5) * uSunGlowStrength * 0.45;
-        float softCore = exp(-sunDist * 18.0) * (1.0 - uNightFactor * 0.95) * (0.35 + uGoldenFactor * 0.45);
+        float wideGlow = exp(-sunDist * 2.1) * uSunGlowStrength * 0.65;
+        float tightGlow = exp(-sunDist * 6.0) * uSunGlowStrength * 0.35;
+        float softCore = exp(-sunDist * 16.0) * (1.0 - uNightFactor * 0.95) * (0.25 + uGoldenFactor * 0.45);
         col += uGlowColor * (wideGlow + tightGlow) * (1.0 - uCloudCover * 0.35);
-        col += mix(vec3(1.0, 0.97, 0.90), uGlowColor * 1.25, uGoldenFactor) * softCore;
+        col += mix(vec3(1.0, 0.98, 0.92), uGlowColor * 1.2, uGoldenFactor) * softCore;
 
         // 晨昏地平線水平金霞帶
-        float horizonBand = exp(-pow((h - 0.58) * 5.2, 2.0)) * uGoldenFactor;
-        col += uGlowColor * horizonBand * 0.32;
+        float horizonBand = exp(-pow((h - 0.56) * 4.5, 2.0)) * uGoldenFactor;
+        col += uGlowColor * horizonBand * 0.34;
 
-        // 3. 高空細絲捲雲（隨時間極慢飄移）
-        float skyMask = smoothstep(0.42, 0.72, h);
-        vec2 cloudUv = vec2(vUv.x * 2.4 + uTime * 0.0025, vUv.y * 5.8 - uTime * 0.0005);
+        // 3. 輕薄高空細絲捲雲（僅在較高空出現，不干擾山脊線過渡）
+        float skyMask = smoothstep(0.56, 0.82, h);
+        vec2 cloudUv = vec2(vUv.x * 3.1 + uTime * 0.0022, vUv.y * 4.4 - uTime * 0.0004);
         float c1 = cirrusFbm(cloudUv);
-        float c2 = cirrusFbm(cloudUv * 1.9 + vec2(4.2, -2.1));
-        float cloudDensity = smoothstep(0.48 - uCloudCover * 0.14, 0.86, c1 * 0.68 + c2 * 0.32) * skyMask;
-        vec3 dayCloudCol = mix(vec3(0.94, 0.96, 0.99), vec3(1.0, 0.70, 0.46), uGoldenFactor * 0.88);
-        vec3 nightCloudCol = vec3(0.08, 0.12, 0.21);
+        float c2 = cirrusFbm(cloudUv * 2.1 + vec2(4.2, -2.1));
+        float cloudDensity = smoothstep(0.54 - uCloudCover * 0.12, 0.88, c1 * 0.65 + c2 * 0.35) * skyMask;
+        vec3 dayCloudCol = mix(vec3(0.95, 0.97, 1.0), vec3(1.0, 0.72, 0.50), uGoldenFactor * 0.88);
+        vec3 nightCloudCol = vec3(0.09, 0.14, 0.23);
         vec3 cloudCol = mix(dayCloudCol, nightCloudCol, uNightFactor);
-        cloudCol += uGlowColor * exp(-sunDist * 3.0) * (0.25 + uGoldenFactor * 0.42) * (1.0 - uNightFactor);
-        col = mix(col, cloudCol, cloudDensity * (0.40 + uCloudCover * 0.26));
+        cloudCol += uGlowColor * exp(-sunDist * 3.0) * (0.22 + uGoldenFactor * 0.40) * (1.0 - uNightFactor);
+        col = mix(col, cloudCol, cloudDensity * (0.28 + uCloudCover * 0.22));
 
         // 4. 深夜雙層星空 + 淡銀河光帶
         float starVis = smoothstep(0.38, 0.88, uNightFactor) * (1.0 - cloudDensity * 0.75);

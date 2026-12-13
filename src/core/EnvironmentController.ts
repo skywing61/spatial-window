@@ -361,22 +361,22 @@ export class EnvironmentController {
       0.95,
     );
 
-    // 四段平滑天色（正午高山自然天青 / 晨昏晚霞 / 深夜墨藍）
-    const dayZenith = new THREE.Color('#3f7cc0');
+    // 四段平滑天色（正午高山自然天青＋淡霧地平線 / 晨昏晚霞 / 深夜墨藍）
+    const dayZenith = new THREE.Color('#4b84c4');
     const duskZenith = new THREE.Color('#2d3e6e');
     const nightZenith = new THREE.Color('#050b18');
 
-    const dayHorizon = new THREE.Color('#d4e7f7');
-    const duskHorizon = new THREE.Color('#e88a58');
-    const nightHorizon = new THREE.Color('#101d35');
+    const dayHorizon = new THREE.Color('#dfeaf2');
+    const duskHorizon = new THREE.Color('#f0a274');
+    const nightHorizon = new THREE.Color('#14233b');
 
     this.state.zenithColor.lerpColors(dayZenith, nightZenith, nightFactor);
     this.state.zenithColor.lerp(duskZenith, goldenFactor * 0.65);
 
     this.state.horizonColor.lerpColors(dayHorizon, nightHorizon, nightFactor);
-    this.state.horizonColor.lerp(duskHorizon, goldenFactor * 0.8);
+    this.state.horizonColor.lerp(duskHorizon, goldenFactor * 0.82);
 
-    this.state.glowColor.lerpColors(new THREE.Color('#fff1cc'), new THREE.Color('#ff7b3b'), goldenFactor);
+    this.state.glowColor.lerpColors(new THREE.Color('#fff3d6'), new THREE.Color('#ff8447'), goldenFactor);
 
     this.state.sunColor
       .lerpColors(new THREE.Color('#fff5e0'), new THREE.Color('#ff8a4c'), goldenFactor * 0.9)
@@ -386,7 +386,8 @@ export class EnvironmentController {
       .lerpColors(new THREE.Color('#95aec9'), new THREE.Color('#1f2c45'), nightFactor)
       .lerp(new THREE.Color('#a37b6c'), goldenFactor * 0.35);
 
-    this.state.fogColor.copy(this.state.horizonColor).lerp(this.state.ambientColor, 0.35);
+    // 遠山空氣透視色直接對齊地平線天色，讓山脊與天空無縫銜接
+    this.state.fogColor.copy(this.state.horizonColor).lerp(this.state.ambientColor, 0.14);
 
     // 照片調色：正午原色，晨昏略暖，夜間壓暗（線性倍率）
     this.state.dayTint.setRGB(1, 1, 1).lerp(new THREE.Color().setRGB(1.0, 0.8, 0.62), goldenFactor * 0.45);

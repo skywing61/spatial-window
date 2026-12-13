@@ -31,7 +31,7 @@
       "src": "layers/L1.webp",
       "src_golden": "layers/L1_golden.jpg",
       "src_night": "layers/L1_night.jpg",
-      "fog": 0.14,
+      "fog": 0.18,
       "z_base": -40.0,
       "render_order": 10
     },
