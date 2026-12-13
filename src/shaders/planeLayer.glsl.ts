@@ -18,6 +18,10 @@ export const planeLayerVertexShader = /* glsl */ `
   uniform float uPlaneDiag;   // 平面對角線長（公尺）
   uniform float uPlaneHeight; // 平面高（公尺）
   uniform vec4 uUvRect;       // 圖片比例與螢幕不同時，置中裁切（xy 縮放、zw 位移）
+  uniform float uBaseZ;       // 本層基準 Z（公尺，負值）
+  uniform float uPerspFarZ;   // 透視推遠目標 Z（小於 uBaseZ 時啟用 Ray-Locked Z-Ramp）
+  uniform vec2 uPerspYRange;  // 透視推遠的 UV.y 區間 [start, end]
+  uniform float uDefaultEyeZ; // 預設人眼 Z（公尺，例 0.68）
 
   varying vec2 vUv;
 
@@ -41,6 +45,19 @@ export const planeLayerVertexShader = /* glsl */ `
     }
 
     vec4 worldPos = modelMatrix * vec4(p, 1.0);
+
+    // 射線等比透視傾斜面（1/Z 雙曲線推遠，中心視角 100% 像素零變形，擺頭時連續地景自然透視拉伸）
+    if (uPerspFarZ < uBaseZ - 0.01) {
+      float t = smoothstep(uPerspYRange.x, uPerspYRange.y, vUv.y);
+      float invNear = 1.0 / max(uDefaultEyeZ - uBaseZ, 0.05);
+      float invFar = 1.0 / max(uDefaultEyeZ - uPerspFarZ, 0.05);
+      float invCur = mix(invNear, invFar, t);
+      float zNew = uDefaultEyeZ - (1.0 / invCur);
+      float rayScale = (uDefaultEyeZ - zNew) / max(uDefaultEyeZ - uBaseZ, 0.05);
+      worldPos.xy *= rayScale;
+      worldPos.z = zNew;
+    }
+
     gl_Position = projectionMatrix * viewMatrix * worldPos;
   }
 `;

@@ -97,6 +97,14 @@ export interface SceneLayerConfig {
   night_exposure?: number;
   /** 選配：夜間月光側緣高光倍率覆寫（未填則依層級套用預設值） */
   night_rim_scale?: number;
+  /**
+   * 選配：射線等比透視傾斜面（Ray-Locked Perspective Z-Ramp）。
+   * 將該層上方遠緣（由 perspective_y_range 指定 UV.y 範圍）沿預設人眼射線連續推遠至此 Z 值（例如 -39.5），
+   * 讓連續谷地／城鎮／海面隨擺頭自然透視拉伸並與 L1 遠景無縫鎖死，中心視角 100% 不變形。
+   */
+  perspective_far_z?: number;
+  /** 選配：透視深度過渡的 UV.y 起迄範圍（0=底緣, 1=頂緣），預設 [0.12, 0.50] */
+  perspective_y_range?: [number, number];
   motion?: LayerMotionConfig;
   /** 隱藏此層 */
   visible?: boolean;

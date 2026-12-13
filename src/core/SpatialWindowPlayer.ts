@@ -250,13 +250,16 @@ export class SpatialWindowPlayer {
     const sway = m.sway ?? 0;
     const hasDepth = Boolean(cfg.depth_map);
     const depthScale = cfg.depth_scale ?? 0;
+    const hasPerspRamp = cfg.perspective_far_z !== undefined && cfg.perspective_far_z < cfg.z_base - 0.01;
     const [segX, segY] = cfg.mesh_segments && (cfg.mesh_segments[0] > 1 || cfg.mesh_segments[1] > 1)
       ? cfg.mesh_segments
       : hasDepth
         ? [96, 54]
-        : sway !== 0
-          ? [24, 24]
-          : [1, 1];
+        : hasPerspRamp
+          ? [16, 28]
+          : sway !== 0
+            ? [24, 24]
+            : [1, 1];
     const geom = new THREE.PlaneGeometry(size.width, size.height, segX, segY);
 
     const loadOptional = async (rel?: string) => {
@@ -329,6 +332,15 @@ export class SpatialWindowPlayer {
         uPlaneDiag: { value: diag },
         uPlaneHeight: { value: size.height },
         uUvRect: { value: uvRect },
+        uBaseZ: { value: cfg.z_base },
+        uPerspFarZ: { value: cfg.perspective_far_z ?? cfg.z_base },
+        uPerspYRange: {
+          value: new THREE.Vector2(
+            cfg.perspective_y_range?.[0] ?? 0.12,
+            cfg.perspective_y_range?.[1] ?? 0.50,
+          ),
+        },
+        uDefaultEyeZ: { value: this.config.default_eye_pos_m[2] },
         uDayTint: { value: new THREE.Color(1, 1, 1) },
         uNightTint: { value: new THREE.Color(0.08, 0.11, 0.19) },
         uGoldenFactor: { value: 0 },
