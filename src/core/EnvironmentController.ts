@@ -349,11 +349,11 @@ export class EnvironmentController {
     const sz = Math.max(0.28, Math.cos(relAzimuth) * cosAlt * 0.55 + 0.62);
     this.state.sunDir.set(sx, sy, sz).normalize();
 
-    // 太陽在天空畫面的投影位置（供天際霞光暈使用）
+    // 太陽在天空畫面的投影位置：聚焦於畫面中央偏左 (x ≈ 0.37~0.46) 的開闊山谷缺口，隨仰角自然升降
     const normAz = Math.atan2(Math.sin(relAzimuth), Math.cos(relAzimuth)); // -PI..PI
     this.state.sunScreenPos.set(
-      THREE.MathUtils.clamp(0.5 + (normAz / Math.PI) * 0.9, -0.2, 1.2),
-      THREE.MathUtils.clamp(0.35 + (altDeg / 70) * 0.6, 0.15, 0.95),
+      THREE.MathUtils.clamp(0.42 + (normAz / Math.PI) * 0.08, 0.36, 0.48),
+      THREE.MathUtils.clamp(0.56 + (Math.max(altDeg, -4) / 70) * 0.28, 0.54, 0.84),
     );
     this.state.sunGlowStrength = THREE.MathUtils.clamp(
       0.18 * (1 - nightFactor) + goldenFactor * 0.72,

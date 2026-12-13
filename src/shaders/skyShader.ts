@@ -132,7 +132,7 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
         cloudCol += uGlowColor * exp(-sunDist * 3.0) * (0.22 + uGoldenFactor * 0.40) * (1.0 - uNightFactor);
         col = mix(col, cloudCol, cloudDensity * (0.28 + uCloudCover * 0.22));
 
-        // 4. 深夜雙層真實圓形星空 + 淡銀河光帶
+        // 4. 深夜雙層真實圓形星空 + 中央偏左柔和明月與大氣月暈
         float starVis = smoothstep(0.38, 0.88, uNightFactor) * (1.0 - cloudDensity * 0.75);
         if (starVis > 0.01 && h > 0.40) {
           float horizonFade = smoothstep(0.42, 0.62, h);
@@ -140,6 +140,16 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
           vec3 fineStars = starLayer(vUv, vec2(260.0, 146.0), 0.955, 360.0, 3.1) * 0.68;
           vec3 brightStars = starLayer(vUv, vec2(140.0, 79.0), 0.978, 420.0, 29.7) * 1.05;
           col += (fineStars + brightStars) * starVis * horizonFade;
+
+          // 柔和明月固定於中央偏左山谷上空 (0.42, 0.74)，帶自然銀藍大氣月暈
+          vec2 moonDelta = (vUv - vec2(0.42, 0.74)) * vec2(1.777, 1.0);
+          float moonDist = length(moonDelta);
+          float moonDisc = smoothstep(0.022, 0.017, moonDist);
+          float moonHaloTight = exp(-moonDist * 16.0) * 0.22;
+          float moonHaloWide = exp(-moonDist * 4.5) * 0.09;
+          float moonVis = smoothstep(0.45, 0.90, uNightFactor);
+          col += vec3(0.86, 0.92, 1.0) * moonDisc * 0.92 * moonVis;
+          col += vec3(0.45, 0.60, 0.88) * (moonHaloTight + moonHaloWide) * moonVis;
         }
 
         // 極微弱 8-bit 抖動（Dithering），徹底消除深色夜空漸層色帶
