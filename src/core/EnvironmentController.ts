@@ -361,12 +361,12 @@ export class EnvironmentController {
       0.95,
     );
 
-    // 四段平滑天色（正午 / 晨昏 / 深夜）
-    const dayZenith = new THREE.Color('#2766b5');
+    // 四段平滑天色（正午高山自然天青 / 晨昏晚霞 / 深夜墨藍）
+    const dayZenith = new THREE.Color('#3f7cc0');
     const duskZenith = new THREE.Color('#2d3e6e');
     const nightZenith = new THREE.Color('#050b18');
 
-    const dayHorizon = new THREE.Color('#c2ddf5');
+    const dayHorizon = new THREE.Color('#d4e7f7');
     const duskHorizon = new THREE.Color('#e88a58');
     const nightHorizon = new THREE.Color('#101d35');
 

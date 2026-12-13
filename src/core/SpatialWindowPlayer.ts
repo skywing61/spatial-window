@@ -73,6 +73,9 @@ export class SpatialWindowPlayer {
   private sceneBaseUrl = '';
 
   private skyMesh!: THREE.Mesh;
+  private skyBaseZ = -40.05;
+  private skyBaseWidth = 1;
+  private skyOverscan = 1.35;
   private layers: LayerRuntime[] = [];
   private fallbackTexture: THREE.DataTexture;
 
@@ -158,16 +161,24 @@ export class SpatialWindowPlayer {
     );
     this.envController = new EnvironmentController(this.config.environment);
 
-    // 2. 天空底層（renderOrder: 5, depthWrite: false）
-    this.skyMesh = createSkyBackdropMesh();
-    this.scene.add(this.skyMesh);
-
-    // 3. 混合圖層（L1 / L2 / L3...）
+    // 2. 混合圖層（L1 / L2 / L3...）
     for (const layerCfg of this.config.layers) {
       const runtime = await this.createLayer(layerCfg);
       this.layers.push(runtime);
       this.scene.add(runtime.mesh);
     }
+
+    // 3. 天空底層（3D 平面緊貼 L1 後方 0.05m，與 L1 遠山 100% 鎖死同步移動、零相對滑移）
+    const farthestLayer = this.layers.reduce<LayerRuntime | null>(
+      (acc, cur) => (!acc || cur.baseZ < acc.baseZ ? cur : acc),
+      null,
+    );
+    this.skyBaseZ = (farthestLayer?.baseZ ?? -40.0) - 0.05;
+    this.skyOverscan = (farthestLayer?.effectiveOverscan ?? this.config.overscan_ratio) * 1.12;
+    const skySize = this.offAxisCamera.computeLayerWorldSize(this.skyBaseZ, this.skyOverscan);
+    this.skyBaseWidth = skySize.width;
+    this.skyMesh = createSkyBackdropMesh(skySize.width, skySize.height, this.skyBaseZ);
+    this.scene.add(this.skyMesh);
 
     this.rebuildCoverage();
     this.syncEnvironmentToScene(this.envController.update());
@@ -613,6 +624,12 @@ export class SpatialWindowPlayer {
       } else {
         layer.material.uniforms.uDepthScale.value = layer.baseDepthScale * this.depthMultiplier;
       }
+    }
+    if (this.skyMesh) {
+      const z = this.skyBaseZ * Math.max(this.depthMultiplier, 0.1);
+      const size = this.offAxisCamera.computeLayerWorldSize(z, this.skyOverscan);
+      this.skyMesh.position.z = z;
+      this.skyMesh.scale.setScalar(size.width / this.skyBaseWidth);
     }
     this.rebuildCoverage();
   }

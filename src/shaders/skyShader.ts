@@ -2,21 +2,18 @@ import * as THREE from 'three';
 import { colorGradeGlsl } from './colorGrade.glsl';
 
 /**
- * 24 小時物理大氣漸層天空底層 Shader（renderOrder: 5, depthWrite: false）。
- * 支援：
- * - 日出金橘 / 正午高空湛藍 / 黃昏晚霞 / 深夜墨藍三段大氣散射
- * - 太陽核心與 Mie 前向散射霞光暈
- * - 緩慢飄移的高空細絲捲雲（非塊狀雜訊）
- * - 深夜雙層閃爍星空與微弱銀河帶
+ * 24 小時物理大氣漸層天空 3D 平面（renderOrder: 5, depthWrite: false）。
+ * 放置於與最遠層 L1 相同深度（緊貼 L1 後方 0.05m），確保太陽、雲層、星空
+ * 與遠山山脊在任意視角下 100% 鎖死同步、絕不相對滑移。
  */
-export function createSkyBackdropMesh(): THREE.Mesh {
-  const geom = new THREE.PlaneGeometry(2, 2);
+export function createSkyBackdropMesh(width: number, height: number, zPos: number): THREE.Mesh {
+  const geom = new THREE.PlaneGeometry(width, height, 1, 1);
   const mat = new THREE.ShaderMaterial({
     depthWrite: false,
-    depthTest: false,
+    depthTest: true,
     uniforms: {
-      uZenithColor: { value: new THREE.Color('#1d5ab5') },
-      uHorizonColor: { value: new THREE.Color('#c3dff7') },
+      uZenithColor: { value: new THREE.Color('#3f7cc0') },
+      uHorizonColor: { value: new THREE.Color('#d4e7f7') },
       uGlowColor: { value: new THREE.Color('#ff9d52') },
       uSunScreenPos: { value: new THREE.Vector2(0.5, 0.72) },
       uSunGlowStrength: { value: 0.35 },
@@ -29,7 +26,7 @@ export function createSkyBackdropMesh(): THREE.Mesh {
       varying vec2 vUv;
       void main() {
         vUv = uv;
-        gl_Position = vec4(position.xy, 0.9999, 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -64,7 +61,7 @@ export function createSkyBackdropMesh(): THREE.Mesh {
         return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
       }
 
-      // 輕量 4 層拉長 FBM，模擬真實高空絲狀卷雲（非均勻塊狀）
+      // 輕量 4 層拉長 FBM，模擬真實高空絲狀卷雲
       float cirrusFbm(vec2 p) {
         float v = 0.0;
         float amp = 0.52;
@@ -80,52 +77,48 @@ export function createSkyBackdropMesh(): THREE.Mesh {
       void main() {
         float h = clamp(vUv.y, 0.0, 1.0);
 
-        // 1. 三段大氣漸層（地平線暖／霧帶 → 中天過渡 → 深邃天頂）
-        vec3 midSky = mix(uHorizonColor, uZenithColor, 0.46);
-        vec3 col = mix(uHorizonColor, midSky, smoothstep(0.08, 0.52, h));
-        col = mix(col, uZenithColor, smoothstep(0.45, 0.98, h));
+        // 1. 三段大氣漸層（地平線薄霧帶 → 中天過渡 → 天頂）
+        vec3 midSky = mix(uHorizonColor, uZenithColor, 0.42);
+        vec3 col = mix(uHorizonColor, midSky, smoothstep(0.32, 0.68, h));
+        col = mix(col, uZenithColor, smoothstep(0.60, 0.98, h));
 
-        // 2. 太陽 Mie 散射寬霞光 + 柔和日輪
+        // 2. 太陽 Mie 散射柔和光暈（無硬邊白球）
         vec2 aspectDelta = (vUv - uSunScreenPos) * vec2(1.777, 1.0);
         float sunDist = length(aspectDelta);
-        float wideGlow = exp(-sunDist * 2.1) * uSunGlowStrength * 0.72;
-        float tightGlow = exp(-sunDist * 7.5) * uSunGlowStrength * 0.65;
-        float sunDisc = smoothstep(0.045, 0.012, sunDist) * (1.0 - uNightFactor * 0.95) * (1.0 - uCloudCover * 0.5);
+        float wideGlow = exp(-sunDist * 2.2) * uSunGlowStrength * 0.68;
+        float tightGlow = exp(-sunDist * 6.5) * uSunGlowStrength * 0.45;
+        float softCore = exp(-sunDist * 18.0) * (1.0 - uNightFactor * 0.95) * (0.35 + uGoldenFactor * 0.45);
         col += uGlowColor * (wideGlow + tightGlow) * (1.0 - uCloudCover * 0.35);
-        col += mix(vec3(1.0, 0.97, 0.88), uGlowColor * 1.4, uGoldenFactor) * sunDisc * 0.85;
+        col += mix(vec3(1.0, 0.97, 0.90), uGlowColor * 1.25, uGoldenFactor) * softCore;
 
         // 晨昏地平線水平金霞帶
-        float horizonBand = exp(-pow((h - 0.56) * 5.2, 2.0)) * uGoldenFactor;
+        float horizonBand = exp(-pow((h - 0.58) * 5.2, 2.0)) * uGoldenFactor;
         col += uGlowColor * horizonBand * 0.32;
 
-        // 3. 高空細絲捲雲（僅出現在畫面中上部山脊以上，隨時間極慢飄移）
-        float skyMask = smoothstep(0.36, 0.72, h);
-        vec2 cloudUv = vec2(vUv.x * 2.4 + uTime * 0.0028, vUv.y * 5.8 - uTime * 0.0006);
+        // 3. 高空細絲捲雲（隨時間極慢飄移）
+        float skyMask = smoothstep(0.42, 0.72, h);
+        vec2 cloudUv = vec2(vUv.x * 2.4 + uTime * 0.0025, vUv.y * 5.8 - uTime * 0.0005);
         float c1 = cirrusFbm(cloudUv);
         float c2 = cirrusFbm(cloudUv * 1.9 + vec2(4.2, -2.1));
         float cloudDensity = smoothstep(0.48 - uCloudCover * 0.14, 0.86, c1 * 0.68 + c2 * 0.32) * skyMask;
-        vec3 dayCloudCol = mix(vec3(0.92, 0.95, 0.99), vec3(1.0, 0.68, 0.44), uGoldenFactor * 0.88);
+        vec3 dayCloudCol = mix(vec3(0.94, 0.96, 0.99), vec3(1.0, 0.70, 0.46), uGoldenFactor * 0.88);
         vec3 nightCloudCol = vec3(0.08, 0.12, 0.21);
         vec3 cloudCol = mix(dayCloudCol, nightCloudCol, uNightFactor);
-        // 靠太陽側的雲緣略帶金亮邊
-        cloudCol += uGlowColor * exp(-sunDist * 3.0) * (0.28 + uGoldenFactor * 0.45) * (1.0 - uNightFactor);
-        col = mix(col, cloudCol, cloudDensity * (0.42 + uCloudCover * 0.28));
+        cloudCol += uGlowColor * exp(-sunDist * 3.0) * (0.25 + uGoldenFactor * 0.42) * (1.0 - uNightFactor);
+        col = mix(col, cloudCol, cloudDensity * (0.40 + uCloudCover * 0.26));
 
         // 4. 深夜雙層星空 + 淡銀河光帶
         float starVis = smoothstep(0.38, 0.88, uNightFactor) * (1.0 - cloudDensity * 0.75);
-        if (starVis > 0.01 && h > 0.38) {
-          // 柔和銀河斜帶
-          float mwDist = abs((vUv.y - 0.62) - (vUv.x - 0.5) * 0.45);
+        if (starVis > 0.01 && h > 0.42) {
+          float mwDist = abs((vUv.y - 0.65) - (vUv.x - 0.5) * 0.45);
           float mw = exp(-mwDist * 7.5) * (0.4 + 0.6 * vnoise(vUv * 18.0)) * starVis * 0.07;
           col += vec3(0.35, 0.48, 0.72) * mw;
 
-          // 密星層
           vec2 grid1 = floor(vUv * vec2(320.0, 180.0));
           float r1 = hash21(grid1);
           float tw1 = 0.68 + 0.32 * sin(uTime * (1.4 + r1 * 3.6) + r1 * 41.0);
           float star1 = smoothstep(0.9945, 0.9992, r1) * starVis * tw1 * 0.85;
 
-          // 亮星層（略帶暖藍星色）
           vec2 grid2 = floor(vUv * vec2(150.0, 85.0) + 19.3);
           float r2 = hash21(grid2);
           float tw2 = 0.78 + 0.22 * sin(uTime * (0.9 + r2 * 2.5) + r2 * 17.0);
@@ -135,7 +128,6 @@ export function createSkyBackdropMesh(): THREE.Mesh {
           col += vec3(0.85, 0.92, 1.0) * star1 + starTint * star2;
         }
 
-        // uniform 色碼是線性值，轉回 sRGB 再輸出
         gl_FragColor = vec4(swLinearToSrgb(col), 1.0);
       }
     `,
@@ -143,6 +135,7 @@ export function createSkyBackdropMesh(): THREE.Mesh {
 
   const mesh = new THREE.Mesh(geom, mat);
   mesh.name = 'SkyBackdrop';
+  mesh.position.set(0, 0, zPos);
   mesh.frustumCulled = false;
   mesh.renderOrder = 5;
   return mesh;
