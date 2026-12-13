@@ -1,0 +1,113 @@
+{
+  "scene_id": "fuji_chureito_01",
+  "asset_version": 1,
+  "overscan_ratio": 1.22,
+  "content_zoom": 1.0,
+  "screen_physical_size_m": [
+    0.95,
+    0.53
+  ],
+  "default_eye_pos_m": [
+    0.0,
+    0.0,
+    0.68
+  ],
+  "viewing_zone": {
+    "x_m": 0.35,
+    "y_m": 0.2,
+    "z_min_m": 0.55,
+    "z_max_m": 1.5
+  },
+  "environment": {
+    "location_mode": "scene",
+    "location": {
+      "name": "Arakurayama Sengen Park, Fujiyoshida",
+      "lat": 35.5012,
+      "lon": 138.8014,
+      "timezone": "Asia/Tokyo",
+      "facing_azimuth_deg": 218
+    },
+    "sync_real_time": false,
+    "time_source": "viewer_clock",
+    "weather_poll_interval_min": 15,
+    "wind_playback_rate_range": [
+      0.6,
+      1.5
+    ]
+  },
+  "layers": [
+    {
+      "id": "L1",
+      "type": "image_plane",
+      "src": "layers/L1.webp",
+      "src_golden": "layers/L1_golden.jpg",
+      "src_night": "layers/L1_night.jpg",
+      "z_base": -40.0,
+      "render_order": 10,
+      "fog": 0.18,
+      "night_exposure": 0.24,
+      "visible": true
+    },
+    {
+      "id": "L2",
+      "type": "image_plane",
+      "src": "layers/L2.webp",
+      "src_golden": "layers/L2_golden.jpg",
+      "src_night": "layers/L2_night.jpg",
+      "normal_map": "layers/L2_normal.webp",
+      "emissive_map": "layers/L2_emissive.jpg",
+      "z_base": -2.5,
+      "render_order": 16,
+      "fog": 0.05,
+      "night_exposure": 0.15,
+      "visible": true
+    },
+    {
+      "id": "L3",
+      "type": "image_plane",
+      "src": "layers/L3.webp",
+      "src_golden": "layers/L3_golden.jpg",
+      "src_night": "layers/L3_night.jpg",
+      "normal_map": "layers/L3_normal.webp",
+      "z_base": -1.1,
+      "render_order": 22,
+      "fog": 0.0,
+      "night_exposure": 0.21,
+      "visible": true
+    },
+    {
+      "id": "L4",
+      "type": "image_plane",
+      "src": "layers/L4.webp",
+      "src_golden": "layers/L4_golden.jpg",
+      "src_night": "layers/L4_night.jpg",
+      "normal_map": "layers/L4_normal.webp",
+      "z_base": -0.55,
+      "render_order": 26,
+      "fog": 0.0,
+      "night_exposure": 0.21,
+      "visible": true
+    },
+    {
+      "id": "L5",
+      "type": "image_plane",
+      "src": "layers/L5.webp",
+      "src_golden": "layers/L5_golden.jpg",
+      "src_night": "layers/L5_night.jpg",
+      "normal_map": "layers/L5_normal.webp",
+      "z_base": -0.18,
+      "render_order": 30,
+      "fog": 0.0,
+      "night_exposure": 0.28,
+      "motion": {
+        "sway": 0.0035,
+        "pivot": [
+          0.2,
+          0.0
+        ],
+        "period_s": 9.0
+      },
+      "visible": true
+    }
+  ]
+}

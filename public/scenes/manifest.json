@@ -3,5 +3,10 @@
     "id": "alishan_cypress_01",
     "name": "阿里山檜木雲海",
     "location": "Alishan, Taiwan"
+  },
+  {
+    "id": "fuji_chureito_01",
+    "name": "富士山・忠靈塔",
+    "location": "Fujiyoshida, Japan"
   }
 ]
