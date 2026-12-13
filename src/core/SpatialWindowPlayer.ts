@@ -96,7 +96,17 @@ export class SpatialWindowPlayer {
   private readonly constrainedEye = new THREE.Vector3();
   private eyeClamped = false;
 
+  // 時間播放與鍵盤快速控制（A 鍵自動跑時間、左右鍵同速推進／倒轉）
+  private readonly timePlayRateHrPerSec = 0.85;
+  private autoTimeEnabled = false;
+  private heldArrowLeft = false;
+  private heldArrowRight = false;
+  private simulatedHour = 12;
+
   private readonly onResizeBound: () => void;
+  private readonly onKeyDownBound: (e: KeyboardEvent) => void;
+  private readonly onKeyUpBound: (e: KeyboardEvent) => void;
+  private readonly onWindowBlurBound: () => void;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -136,7 +146,16 @@ export class SpatialWindowPlayer {
     });
 
     this.onResizeBound = this.handleResize.bind(this);
+    this.onKeyDownBound = this.handleKeyDown.bind(this);
+    this.onKeyUpBound = this.handleKeyUp.bind(this);
+    this.onWindowBlurBound = () => {
+      this.heldArrowLeft = false;
+      this.heldArrowRight = false;
+    };
     window.addEventListener('resize', this.onResizeBound);
+    window.addEventListener('keydown', this.onKeyDownBound, true);
+    window.addEventListener('keyup', this.onKeyUpBound, true);
+    window.addEventListener('blur', this.onWindowBlurBound);
   }
 
   public async loadScene(sceneConfigUrl: string): Promise<void> {
@@ -621,8 +640,80 @@ export class SpatialWindowPlayer {
   }
 
   public setTimeOverrideHour(hour: number | null): void {
+    if (hour === null) {
+      this.autoTimeEnabled = false;
+    } else {
+      this.simulatedHour = ((hour % 24) + 24) % 24;
+    }
     this.envController.setTimeOverrideHour(hour);
     this.syncEnvironmentToScene(this.envController.getState());
+  }
+
+  public setAutoTimeEnabled(enabled: boolean): void {
+    this.autoTimeEnabled = enabled;
+    if (enabled && this.envController) {
+      const st = this.envController.getState();
+      this.simulatedHour = st.timeOverrideHour ?? st.localHour;
+      this.envController.setTimeOverrideHour(this.simulatedHour);
+      this.syncEnvironmentToScene(this.envController.getState());
+    }
+  }
+
+  public isAutoTimeEnabled(): boolean {
+    return this.autoTimeEnabled;
+  }
+
+  private advanceSimulatedTime(deltaHours: number): void {
+    if (!this.envController) return;
+    const st = this.envController.getState();
+    const base = st.timeOverrideHour ?? st.localHour;
+    this.simulatedHour = ((base + deltaHours) % 24 + 24) % 24;
+    this.envController.setTimeOverrideHour(this.simulatedHour);
+    this.syncEnvironmentToScene(this.envController.getState());
+  }
+
+  private handleKeyDown(e: KeyboardEvent): void {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'TEXTAREA' ||
+        (target.tagName === 'INPUT' && (target as HTMLInputElement).type === 'text'))
+    ) {
+      return;
+    }
+
+    if (e.key === 'a' || e.key === 'A') {
+      if (e.repeat) return;
+      e.preventDefault();
+      this.setAutoTimeEnabled(!this.autoTimeEnabled);
+      return;
+    }
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      this.autoTimeEnabled = false;
+      this.heldArrowRight = true;
+      if (!e.repeat) {
+        // 單下微調約 4 分鐘，長按則交由 tick(dt) 以與 A 鍵完全一致的速度滑順推進
+        this.advanceSimulatedTime(0.06);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      this.autoTimeEnabled = false;
+      this.heldArrowLeft = true;
+      if (!e.repeat) {
+        this.advanceSimulatedTime(-0.06);
+      }
+    }
+  }
+
+  private handleKeyUp(e: KeyboardEvent): void {
+    if (e.key === 'ArrowRight') this.heldArrowRight = false;
+    if (e.key === 'ArrowLeft') this.heldArrowLeft = false;
   }
 
   public setWeatherOverride(preset: WeatherOverridePreset): void {
@@ -726,11 +817,19 @@ export class SpatialWindowPlayer {
         this.fpsFrames = 0;
       }
 
-      // 每 0.25s 更新一次環境時間與太陽軌跡
-      this.envUpdateAccum += dt;
-      if (this.envController && this.envUpdateAccum >= 0.25) {
-        this.envUpdateAccum = 0;
-        this.syncEnvironmentToScene(this.envController.update());
+      // 時間推進：左右鍵長按優先（與 A 鍵自動跑時間完全一致的速度）
+      const keyDir = (this.heldArrowRight ? 1 : 0) - (this.heldArrowLeft ? 1 : 0);
+      if (keyDir !== 0) {
+        this.advanceSimulatedTime(keyDir * this.timePlayRateHrPerSec * dt);
+      } else if (this.autoTimeEnabled) {
+        this.advanceSimulatedTime(this.timePlayRateHrPerSec * dt);
+      } else {
+        // 每 0.25s 更新一次環境時間與太陽軌跡
+        this.envUpdateAccum += dt;
+        if (this.envController && this.envUpdateAccum >= 0.25) {
+          this.envUpdateAccum = 0;
+          this.syncEnvironmentToScene(this.envController.update());
+        }
       }
 
       if (this.skyMesh) {
@@ -847,6 +946,9 @@ export class SpatialWindowPlayer {
   public dispose(): void {
     if (this.rafId) cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.onResizeBound);
+    window.removeEventListener('keydown', this.onKeyDownBound, true);
+    window.removeEventListener('keyup', this.onKeyUpBound, true);
+    window.removeEventListener('blur', this.onWindowBlurBound);
     this.faceTracker.dispose();
     this.clearSceneObjects();
     this.fallbackTexture.dispose();

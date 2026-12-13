@@ -23,6 +23,7 @@ export class DebugOverlay {
   private timeReadout!: HTMLElement;
   private timeSlider!: HTMLInputElement;
   private liveTimeBtn!: HTMLButtonElement;
+  private autoTimeBtn!: HTMLButtonElement;
   private overscanSlider!: HTMLInputElement;
   private overscanVal!: HTMLElement;
   private isDraggingTime = false;
@@ -48,7 +49,7 @@ export class DebugOverlay {
     const isLiveTime = initTimeOverride === null;
     this.container.innerHTML = `
       <div class="hud-header">
-        <span class="hud-title">Spatial · v18</span>
+        <span class="hud-title">Spatial · v19</span>
         <div class="hud-header-actions">
           <span class="hud-badge" data-role="fps">60 FPS</span>
           <button class="hud-btn" data-action="fullscreen">全螢幕</button>
@@ -65,6 +66,7 @@ export class DebugOverlay {
           <span>對時光照</span>
           <div class="hud-btn-group" style="align-items:center;">
             <span class="hud-mono" style="color:#ffd479;font-weight:600;" data-role="time-label">12:00</span>
+            <button class="hud-btn" data-action="time-auto" title="快速鍵 A">自動(A)</button>
             <button class="hud-btn${isLiveTime ? ' active' : ''}" data-action="time-live">即時對時</button>
           </div>
         </div>
@@ -127,6 +129,7 @@ export class DebugOverlay {
     this.timeReadout = this.container.querySelector('[data-role="time-label"]')!;
     this.timeSlider = this.container.querySelector('[data-input="time-hour"]')!;
     this.liveTimeBtn = this.container.querySelector('[data-action="time-live"]')!;
+    this.autoTimeBtn = this.container.querySelector('[data-action="time-auto"]')!;
     this.faceStatusEl = this.container.querySelector('[data-role="face-status"]')!;
     this.previewCanvas = this.container.querySelector('[data-role="cam-preview"]')!;
     this.eyeReadout = this.container.querySelector('[data-role="eye"]')!;
@@ -168,9 +171,11 @@ export class DebugOverlay {
       }
     }
     const applyOverrideHour = (hour: number) => {
+      this.player.setAutoTimeEnabled(false);
       this.player.setTimeOverrideHour(hour);
       SettingsStore.setGlobal('timeOverrideHour', hour);
       this.liveTimeBtn.classList.remove('active');
+      this.autoTimeBtn.classList.remove('active');
       this.timeSlider.value = String(hour);
       for (const b of presetBtns) {
         b.classList.toggle('active', Math.abs(Number(b.dataset.presetHour) - hour) < 0.05);
@@ -187,11 +192,23 @@ export class DebugOverlay {
     this.timeSlider.addEventListener('input', () => {
       applyOverrideHour(Number(this.timeSlider.value));
     });
+    this.timeSlider.addEventListener('change', () => this.timeSlider.blur());
+
+    this.autoTimeBtn.addEventListener('click', () => {
+      const next = !this.player.isAutoTimeEnabled();
+      this.player.setAutoTimeEnabled(next);
+      this.autoTimeBtn.classList.toggle('active', next);
+      if (next) this.liveTimeBtn.classList.remove('active');
+      this.autoTimeBtn.blur();
+      this.refreshStats();
+    });
 
     this.liveTimeBtn.addEventListener('click', () => {
+      this.player.setAutoTimeEnabled(false);
       this.player.setTimeOverrideHour(null);
       SettingsStore.setGlobal('timeOverrideHour', null);
       this.liveTimeBtn.classList.add('active');
+      this.autoTimeBtn.classList.remove('active');
       for (const b of presetBtns) b.classList.remove('active');
       this.refreshStats();
     });
@@ -247,6 +264,13 @@ export class DebugOverlay {
     const phaseTag =
       env.nightFactor > 0.7 ? '月夜' : env.goldenFactor > 0.45 ? '晨昏' : '日間';
     this.timeReadout.textContent = `${env.localTimeLabel} · ${phaseTag} (${Math.round(env.sunAltitudeDeg)}°)`;
+    this.liveTimeBtn.classList.toggle('active', env.timeOverrideHour === null);
+    this.autoTimeBtn.classList.toggle('active', this.player.isAutoTimeEnabled());
+    if (this.player.isAutoTimeEnabled() || env.timeOverrideHour === null) {
+      for (const b of this.container.querySelectorAll<HTMLButtonElement>('[data-preset-hour]')) {
+        b.classList.remove('active');
+      }
+    }
     if (!this.isDraggingTime) {
       this.timeSlider.value = env.localHour.toFixed(1);
     }
