@@ -93,6 +93,10 @@ export interface SceneLayerConfig {
   relight?: number;
   /** 層級霧氣（0..0.85），預設 0；照片本身已有空氣透視 */
   fog?: number;
+  /** 選配：夜間基準曝光覆寫（未填則依層級深度套用預設值，城市／雪景可依材質反照率自訂） */
+  night_exposure?: number;
+  /** 選配：夜間月光側緣高光倍率覆寫（未填則依層級套用預設值） */
+  night_rim_scale?: number;
   motion?: LayerMotionConfig;
   /** 隱藏此層 */
   visible?: boolean;

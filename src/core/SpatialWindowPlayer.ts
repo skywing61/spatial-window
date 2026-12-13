@@ -336,7 +336,8 @@ export class SpatialWindowPlayer {
         uNightFactor: { value: 0 },
         uNightExposure: {
           value:
-            cfg.id === 'L5'
+            cfg.night_exposure ??
+            (cfg.id === 'L5'
               ? 0.28
               : cfg.id === 'L4'
                 ? 0.21
@@ -344,11 +345,12 @@ export class SpatialWindowPlayer {
                   ? 0.19
                   : cfg.id === 'L2'
                     ? 0.135
-                    : 0.16,
+                    : 0.16),
         },
         uNightRimScale: {
           value:
-            cfg.id === 'L5' ? 1.12 : cfg.id === 'L4' ? 0.90 : cfg.id === 'L3' ? 0.85 : 0.22,
+            cfg.night_rim_scale ??
+            (cfg.id === 'L5' ? 1.12 : cfg.id === 'L4' ? 0.90 : cfg.id === 'L3' ? 0.85 : 0.22),
         },
         uSunDir: { value: new THREE.Vector3(0.3, 0.7, 0.6).normalize() },
         uSunColor: { value: new THREE.Color('#fff5e0') },
