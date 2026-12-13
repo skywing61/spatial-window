@@ -229,12 +229,21 @@ export class SpatialWindowPlayer {
           : [1, 1];
     const geom = new THREE.PlaneGeometry(size.width, size.height, segX, segY);
 
-    const [mainTex, goldenTex, nightTex, normalTex, emissiveTex] = await Promise.all([
-      this.loadImageTexture(this.resolveAsset(cfg.src), true),
-      cfg.src_golden ? this.loadImageTexture(this.resolveAsset(cfg.src_golden), false) : Promise.resolve(this.fallbackTexture),
-      cfg.src_night ? this.loadImageTexture(this.resolveAsset(cfg.src_night), false) : Promise.resolve(this.fallbackTexture),
-      cfg.normal_map ? this.loadImageTexture(this.resolveAsset(cfg.normal_map), false) : Promise.resolve(this.fallbackTexture),
-      cfg.emissive_map ? this.loadImageTexture(this.resolveAsset(cfg.emissive_map), false) : Promise.resolve(this.fallbackTexture),
+    const loadOptional = async (rel?: string) => {
+      if (!rel) return this.fallbackTexture;
+      try {
+        return await this.loadImageTexture(this.resolveAsset(rel), false);
+      } catch {
+        return this.fallbackTexture;
+      }
+    };
+
+    const mainTex = await this.loadImageTexture(this.resolveAsset(cfg.src), true);
+    const [goldenTex, nightTex, normalTex, emissiveTex] = await Promise.all([
+      loadOptional(cfg.src_golden),
+      loadOptional(cfg.src_night),
+      loadOptional(cfg.normal_map),
+      loadOptional(cfg.emissive_map),
     ]);
 
     // 圖片比例跟螢幕不同（例如 banana3 的直式 9:16）時置中裁切，不拉伸
@@ -271,13 +280,13 @@ export class SpatialWindowPlayer {
       uniforms: {
         uMap: { value: mainTex },
         uGoldenMap: { value: goldenTex },
-        uHasGoldenMap: { value: Boolean(cfg.src_golden) },
+        uHasGoldenMap: { value: goldenTex !== this.fallbackTexture },
         uNightMap: { value: nightTex },
-        uHasNightMap: { value: Boolean(cfg.src_night) },
+        uHasNightMap: { value: nightTex !== this.fallbackTexture },
         uNormalMap: { value: normalTex },
-        uHasNormalMap: { value: Boolean(cfg.normal_map) },
+        uHasNormalMap: { value: normalTex !== this.fallbackTexture },
         uEmissiveMap: { value: emissiveTex },
-        uHasEmissiveMap: { value: Boolean(cfg.emissive_map) },
+        uHasEmissiveMap: { value: emissiveTex !== this.fallbackTexture },
         uOpacity: { value: cfg.opacity ?? 1.0 },
         uAlphaPulse: { value: THREE.MathUtils.clamp(m.alpha_pulse ?? 0, 0, 1) },
         uTime: { value: 0 },
@@ -441,7 +450,7 @@ export class SpatialWindowPlayer {
   /**
    * @param colorWithAlpha 主要彩色貼圖：上傳時預乘 Alpha（透明邊緣內插不會出現黑邊或殘色），並產生 mipmap 避免縮小時閃爍
    */
-  private loadImageTexture(url: string, colorWithAlpha = false): Promise<THREE.Texture> {
+  private loadImageTexture(url: string, colorWithAlpha = false, retries = 2): Promise<THREE.Texture> {
     return new Promise((resolve, reject) => {
       this.textureLoader.load(
         url,
@@ -457,7 +466,15 @@ export class SpatialWindowPlayer {
           resolve(tex);
         },
         undefined,
-        (err) => reject(err),
+        () => {
+          if (retries > 0) {
+            window.setTimeout(() => {
+              this.loadImageTexture(url, colorWithAlpha, retries - 1).then(resolve, reject);
+            }, 600);
+          } else {
+            reject(new Error(`貼圖載入失敗：${url}`));
+          }
+        },
       );
     });
   }
