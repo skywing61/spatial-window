@@ -1,6 +1,6 @@
 {
   "scene_id": "fuji_chureito_01",
-  "asset_version": 3,
+  "asset_version": 4,
   "overscan_ratio": 1.22,
   "content_zoom": 1.0,
   "screen_physical_size_m": [
@@ -98,7 +98,7 @@
       "z_base": -0.18,
       "render_order": 30,
       "fog": 0.0,
-      "night_exposure": 0.20,
+      "night_exposure": 0.2,
       "motion": {
         "sway": 0.0035,
         "pivot": [
