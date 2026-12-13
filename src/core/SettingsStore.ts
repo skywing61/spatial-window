@@ -9,11 +9,13 @@ export interface PersistedSettings {
   sensitivity?: number;
   /** 全域：動態測距 Z 開關（預設關閉） */
   dynamicZEnabled?: boolean;
+  /** 全域：畫面外擴倍率（跨場景統一記憶） */
+  overscanRatio?: number;
   /** 全域：手動覆寫時間（null 表示即時對時） */
   timeOverrideHour?: number | null;
   /** 全域：上次停留的場景 ID */
   lastSceneId?: string;
-  /** 單場景獨立：每個場景各自記憶的構圖微調（如 overscan_ratio） */
+  /** 預留：單場景獨立擴充欄位 */
   scenes: Record<string, SceneOverrideSettings>;
 }
 

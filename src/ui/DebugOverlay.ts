@@ -49,7 +49,7 @@ export class DebugOverlay {
     const isLiveTime = initTimeOverride === null;
     this.container.innerHTML = `
       <div class="hud-header">
-        <span class="hud-title">Spatial · v21</span>
+        <span class="hud-title">Spatial · v22</span>
         <div class="hud-header-actions">
           <span class="hud-badge" data-role="fps">60 FPS</span>
           <button class="hud-btn" data-action="fullscreen">全螢幕</button>
@@ -244,11 +244,11 @@ export class DebugOverlay {
       sensVal.textContent = `${v.toFixed(2)}×`;
     });
 
-    // 畫面外擴（overscan_ratio，依場景獨立記憶）
+    // 畫面外擴（overscan_ratio，跨場景全域記憶）
     this.overscanSlider.addEventListener('input', () => {
       const v = Number(this.overscanSlider.value);
       this.player.setOverscanRatio(v);
-      SettingsStore.setScene(this.player.getStats().sceneId, { overscanRatio: v });
+      SettingsStore.setGlobal('overscanRatio', v);
       this.overscanVal.textContent = `${v.toFixed(2)}×`;
       this.refreshStats();
     });
@@ -317,12 +317,11 @@ export class DebugOverlay {
         btn.addEventListener('click', async () => {
           await this.player.loadScene(`./scenes/${item.id}/scene_config.json`);
           SettingsStore.setGlobal('lastSceneId', item.id);
-          // 切場景時保留全域追蹤/時間偏好，並套用該場景獨立記憶的 overscan_ratio
+          // 切場景時保留所有跨場景全域偏好（追蹤距離、對時、畫面外擴）
           const g = SettingsStore.load();
           if (typeof g.dynamicZEnabled === 'boolean') this.player.setDynamicZEnabled(g.dynamicZEnabled);
           if (g.timeOverrideHour !== undefined) this.player.setTimeOverrideHour(g.timeOverrideHour);
-          const sc = SettingsStore.getScene(item.id);
-          if (typeof sc.overscanRatio === 'number') this.player.setOverscanRatio(sc.overscanRatio);
+          if (typeof g.overscanRatio === 'number') this.player.setOverscanRatio(g.overscanRatio);
 
           const nextOverscan = this.player.getOverscanRatio();
           this.overscanSlider.value = nextOverscan.toFixed(2);

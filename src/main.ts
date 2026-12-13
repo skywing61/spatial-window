@@ -39,7 +39,7 @@ async function bootstrap(): Promise<void> {
   const initialSceneId = sceneFromUrl();
   await player.loadScene(`./scenes/${initialSceneId}/scene_config.json`);
 
-  // 套用全域記憶偏好（靈敏度、動態測距、對時模式）與該場景獨立記憶（畫面外擴）
+  // 套用跨場景全域記憶偏好（靈敏度、動態測距、對時模式、畫面外擴）
   if (typeof saved.sensitivity === 'number') {
     player.getFaceTracker().setSensitivity(saved.sensitivity);
   }
@@ -49,9 +49,8 @@ async function bootstrap(): Promise<void> {
   if (saved.timeOverrideHour !== undefined) {
     player.setTimeOverrideHour(saved.timeOverrideHour);
   }
-  const sceneSaved = SettingsStore.getScene(initialSceneId);
-  if (typeof sceneSaved.overscanRatio === 'number') {
-    player.setOverscanRatio(sceneSaved.overscanRatio);
+  if (typeof saved.overscanRatio === 'number') {
+    player.setOverscanRatio(saved.overscanRatio);
   }
 
   new DebugOverlay(hudEl, player);
