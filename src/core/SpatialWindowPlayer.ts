@@ -89,7 +89,7 @@ export class SpatialWindowPlayer {
 
   // 即時調校狀態
   private depthMultiplier = 1.0;
-  private lightStrength = 0.88;
+  private lightStrength = 1.15;
   private debugView: DebugViewMode = 0;
   private coverage: LayerCoverage[] = [];
   private safeZone = { maxX: 0, maxY: 0, minZ: 0 };

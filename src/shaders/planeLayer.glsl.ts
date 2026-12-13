@@ -132,15 +132,16 @@ export const planeLayerFragmentShader = /* glsl */ `
       float rim = pow(sideAlign, 1.4) * smoothstep(0.06, 0.45, curvature);
 
       vec3 sunLin = swSrgbToLinear(uSunColor);
-      float effectiveStrength = uSunStrength * mix(1.0, 0.92, uNightFactor);
-      float relief = mix(0.56, 1.48, ndotl);
-      vec3 shadowTint = mix(vec3(0.76, 0.84, 0.96), vec3(0.62, 0.72, 0.95), uNightFactor);
-      vec3 litTint = mix(sunLin * 1.32, vec3(0.88, 1.04, 1.38), uNightFactor);
+      float effectiveStrength = uSunStrength * mix(1.0, 0.95, uNightFactor);
+      float relief = mix(0.46, 1.66, ndotl);
+      vec3 shadowTint = mix(vec3(0.68, 0.78, 0.94), vec3(0.54, 0.65, 0.92), uNightFactor);
+      vec3 litTint = mix(sunLin * 1.46, vec3(0.95, 1.15, 1.55), uNightFactor);
       vec3 shadeTint = mix(shadowTint, litTint, ndotl);
-      lin *= mix(vec3(1.0), shadeTint * relief, effectiveStrength * 0.78);
+      lin *= mix(vec3(1.0), shadeTint * relief, clamp(effectiveStrength * 0.85, 0.0, 1.0));
 
-      vec3 rimCol = mix(sunLin * 0.55, vec3(0.32, 0.46, 0.74), uNightFactor);
-      lin += lin * rimCol * rim * effectiveStrength * 1.15;
+      vec3 rimCol = mix(sunLin * 0.85, vec3(0.50, 0.68, 1.08), uNightFactor);
+      vec3 rimBase = lin + vec3(0.012) * mix(1.6, 0.55, uNightFactor);
+      lin += rimBase * rimCol * rim * effectiveStrength * 1.32;
     }
 
     // 4. 遠景層垂直梯度空氣透視融合（雲海處輕微、越靠近遠山山脊頂部與邊緣越自然融入地平線天色）
