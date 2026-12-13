@@ -120,12 +120,12 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
         float horizonBand = exp(-pow((h - 0.56) * 4.5, 2.0)) * uGoldenFactor;
         col += uGlowColor * horizonBand * 0.34;
 
-        // 3. 輕薄高空細絲捲雲（僅在較高空出現，不干擾山脊線過渡）
+        // 3. 輕薄高空細絲捲雲（深夜淡出，確保夜空純淨無暗部色塊）
         float skyMask = smoothstep(0.56, 0.82, h);
         vec2 cloudUv = vec2(vUv.x * 3.1 + uTime * 0.0022, vUv.y * 4.4 - uTime * 0.0004);
         float c1 = cirrusFbm(cloudUv);
         float c2 = cirrusFbm(cloudUv * 2.1 + vec2(4.2, -2.1));
-        float cloudDensity = smoothstep(0.54 - uCloudCover * 0.12, 0.88, c1 * 0.65 + c2 * 0.35) * skyMask;
+        float cloudDensity = smoothstep(0.54 - uCloudCover * 0.12, 0.88, c1 * 0.65 + c2 * 0.35) * skyMask * (1.0 - uNightFactor * 0.92);
         vec3 dayCloudCol = mix(vec3(0.95, 0.97, 1.0), vec3(1.0, 0.72, 0.50), uGoldenFactor * 0.88);
         vec3 nightCloudCol = vec3(0.09, 0.14, 0.23);
         vec3 cloudCol = mix(dayCloudCol, nightCloudCol, uNightFactor);
@@ -136,18 +136,15 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
         float starVis = smoothstep(0.38, 0.88, uNightFactor) * (1.0 - cloudDensity * 0.75);
         if (starVis > 0.01 && h > 0.40) {
           float horizonFade = smoothstep(0.42, 0.62, h);
-          // 柔和銀河斜帶
-          float mwDist = abs((vUv.y - 0.68) - (vUv.x - 0.5) * 0.42);
-          float mw = exp(-mwDist * 6.8) * (0.45 + 0.55 * vnoise(vUv * 16.0)) * starVis * horizonFade * 0.065;
-          col += vec3(0.32, 0.46, 0.72) * mw;
-
           // 微星層（細密針尖星點）與亮星層（清透小亮星，零切邊）
           vec3 fineStars = starLayer(vUv, vec2(260.0, 146.0), 0.955, 360.0, 3.1) * 0.68;
           vec3 brightStars = starLayer(vUv, vec2(140.0, 79.0), 0.978, 420.0, 29.7) * 1.05;
           col += (fineStars + brightStars) * starVis * horizonFade;
         }
 
-        gl_FragColor = vec4(swLinearToSrgb(col), 1.0);
+        // 極微弱 8-bit 抖動（Dithering），徹底消除深色夜空漸層色帶
+        float dither = (hash21(gl_FragCoord.xy) - 0.5) / 255.0;
+        gl_FragColor = vec4(clamp(swLinearToSrgb(col) + dither, 0.0, 1.0), 1.0);
       }
     `,
   });
