@@ -23,7 +23,6 @@ export interface EnvironmentFrameState {
   sunDir: THREE.Vector3;
   sunScreenPos: THREE.Vector2;
   moonScreenPos: THREE.Vector2;
-  celestialScreenPos: THREE.Vector2;
   sunGlowStrength: number;
   nightFactor: number; // 0..1
   goldenFactor: number; // 0..1 晨昏霞光權重
@@ -108,7 +107,6 @@ export class EnvironmentController {
       sunDir: new THREE.Vector3(0.3, 0.7, 0.6).normalize(),
       sunScreenPos: new THREE.Vector2(0.42, 0.76),
       moonScreenPos: new THREE.Vector2(0.42, 0.76),
-      celestialScreenPos: new THREE.Vector2(0.42, 0.76),
       sunGlowStrength: 0.25,
       nightFactor: 0.0,
       goldenFactor: 0.0,
@@ -375,12 +373,6 @@ export class EnvironmentController {
         THREE.MathUtils.lerp(dayLz, nightLz, nightFactor),
       )
       .normalize();
-
-    this.state.celestialScreenPos.lerpVectors(
-      this.state.sunScreenPos,
-      this.state.moonScreenPos,
-      nightFactor,
-    );
 
     this.state.sunGlowStrength = THREE.MathUtils.clamp(
       0.18 * (1 - nightFactor) + goldenFactor * 0.72,

@@ -69,7 +69,6 @@ export const planeLayerFragmentShader = /* glsl */ `
   uniform vec3 uSunDir;
   uniform vec3 uSunColor;
   uniform float uSunStrength;
-  uniform vec2 uCelestialPos;
   uniform vec3 uFogColor;
   uniform float uFogAmount;
   uniform int uDebugView;          // 0: RGB, 2: normal, 3: alpha
@@ -142,13 +141,6 @@ export const planeLayerFragmentShader = /* glsl */ `
 
       vec3 rimCol = mix(sunLin * 0.55, vec3(0.32, 0.46, 0.74), uNightFactor);
       lin += lin * rimCol * rim * effectiveStrength * 1.15;
-    } else if (uSunStrength > 0.01) {
-      // 遠中景（L1/L2）：依太陽／月亮在天空的水平位置做柔和方向散射與受光傾斜
-      float distX = clamp((vUv.x - uCelestialPos.x) * 1.8, -1.0, 1.0);
-      float radialGlow = exp(-abs(distX) * 1.65) * smoothstep(0.15, 0.85, vUv.y);
-      float sideBias = mix(0.86, 1.18, radialGlow);
-      vec3 scatterTint = mix(swSrgbToLinear(uSunColor) * 0.14, vec3(0.10, 0.16, 0.30), uNightFactor);
-      lin = lin * mix(1.0, sideBias, uSunStrength * 0.65) + scatterTint * radialGlow * (0.28 + uGoldenFactor * 0.55 + uNightFactor * 0.35);
     }
 
     // 4. 遠景層垂直梯度空氣透視融合（雲海處輕微、越靠近遠山山脊頂部與邊緣越自然融入地平線天色）

@@ -317,7 +317,6 @@ export class SpatialWindowPlayer {
         uSunDir: { value: new THREE.Vector3(0.3, 0.7, 0.6).normalize() },
         uSunColor: { value: new THREE.Color('#fff5e0') },
         uSunStrength: { value: this.lightStrength },
-        uCelestialPos: { value: new THREE.Vector2(0.42, 0.76) },
         uFogColor: { value: new THREE.Color('#b8cbe0') },
         uFogAmount: { value: THREE.MathUtils.clamp(cfg.fog ?? 0, 0, 0.35) },
         uDebugView: { value: this.debugView },
@@ -591,9 +590,6 @@ export class SpatialWindowPlayer {
       }
       if (u.uSunStrength) {
         u.uSunStrength.value = this.lightStrength;
-      }
-      if (u.uCelestialPos) {
-        u.uCelestialPos.value.copy(env.celestialScreenPos);
       }
       if (u.uFogColor) {
         u.uFogColor.value.copy(env.fogColor);
