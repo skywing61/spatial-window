@@ -134,6 +134,8 @@ export interface LayerSourceConfig {
 
 export interface SceneConfig {
   scene_id: string;
+  /** 選配：資產版本號，更新貼圖時遞增以強制瀏覽器／手機穿透快取 */
+  asset_version?: number;
   overscan_ratio: number;
   /**
    * 整體放大倍率（≥1）。把所有圖層一起放大，換取更大的頭部移動範圍；

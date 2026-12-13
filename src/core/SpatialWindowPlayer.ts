@@ -554,7 +554,8 @@ export class SpatialWindowPlayer {
   }
 
   private resolveAsset(relPath: string): string {
-    return `${this.sceneBaseUrl}${relPath}`;
+    const ver = this.config?.asset_version;
+    return ver ? `${this.sceneBaseUrl}${relPath}?v=${ver}` : `${this.sceneBaseUrl}${relPath}`;
   }
 
   /** 將 EnvironmentController 計算結果同步到所有 Shader（24h 物理天空、多時段重打光、法線太陽方向） */
