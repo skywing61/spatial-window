@@ -1,4 +1,5 @@
 import type { SpatialWindowPlayer } from '../core/SpatialWindowPlayer';
+import { SettingsStore } from '../core/SettingsStore';
 
 /**
  * 精簡 Debug 面板：
@@ -41,6 +42,10 @@ export class DebugOverlay {
 
   private renderMarkup(): void {
     const initOverscan = this.player.getOverscanRatio();
+    const initSens = this.player.getFaceTracker().getSensitivity();
+    const initDynZ = this.player.isDynamicZEnabled();
+    const initTimeOverride = this.player.getStats().env.timeOverrideHour;
+    const isLiveTime = initTimeOverride === null;
     this.container.innerHTML = `
       <div class="hud-header">
         <span class="hud-title">Spatial Window</span>
@@ -60,11 +65,11 @@ export class DebugOverlay {
           <span>對時光照</span>
           <div class="hud-btn-group" style="align-items:center;">
             <span class="hud-mono" style="color:#ffd479;font-weight:600;" data-role="time-label">12:00</span>
-            <button class="hud-btn active" data-action="time-live">即時對時</button>
+            <button class="hud-btn${isLiveTime ? ' active' : ''}" data-action="time-live">即時對時</button>
           </div>
         </div>
         <div class="hud-row">
-          <input class="hud-slider" type="range" min="0" max="24" step="0.1" value="12" data-input="time-hour" />
+          <input class="hud-slider" type="range" min="0" max="24" step="0.1" value="${(initTimeOverride ?? 12).toFixed(1)}" data-input="time-hour" />
         </div>
         <div class="hud-row">
           <div class="hud-btn-group" style="width:100%;justify-content:space-between;">
@@ -93,14 +98,14 @@ export class DebugOverlay {
         <div class="hud-row">
           <span>追蹤距離 Z</span>
           <div class="hud-btn-group" style="align-items:center;">
-            <span class="hud-mono" style="color:#8fd3ff;font-weight:600;" data-role="fixed-z">0.68 m (固定)</span>
-            <button class="hud-btn" data-action="toggle-dyn-z">固定 0.68m</button>
+            <span class="hud-mono" style="color:#8fd3ff;font-weight:600;" data-role="fixed-z">${initDynZ ? '0.68 m' : '0.68 m (固定)'}</span>
+            <button class="hud-btn${initDynZ ? ' active' : ''}" data-action="toggle-dyn-z">${initDynZ ? '動態測距' : '固定 0.68m'}</button>
           </div>
         </div>
         <div class="hud-row">
           <span>追蹤靈敏度</span>
-          <input class="hud-slider" type="range" min="0.3" max="2.0" step="0.05" value="1.0" data-input="sensitivity" />
-          <span class="hud-mono" data-role="sensitivity-val">1.00×</span>
+          <input class="hud-slider" type="range" min="0.3" max="2.0" step="0.05" value="${initSens.toFixed(2)}" data-input="sensitivity" />
+          <span class="hud-mono" data-role="sensitivity-val">${initSens.toFixed(2)}×</span>
         </div>
         <div class="hud-row">
           <span>畫面外擴</span>
@@ -156,8 +161,15 @@ export class DebugOverlay {
 
     // 24 小時時間軸拖曳與快捷時段
     const presetBtns = Array.from(this.container.querySelectorAll<HTMLButtonElement>('[data-preset-hour]'));
+    const initHour = this.player.getStats().env.timeOverrideHour;
+    if (initHour !== null) {
+      for (const b of presetBtns) {
+        b.classList.toggle('active', Math.abs(Number(b.dataset.presetHour) - initHour) < 0.05);
+      }
+    }
     const applyOverrideHour = (hour: number) => {
       this.player.setTimeOverrideHour(hour);
+      SettingsStore.setGlobal('timeOverrideHour', hour);
       this.liveTimeBtn.classList.remove('active');
       this.timeSlider.value = String(hour);
       for (const b of presetBtns) {
@@ -178,6 +190,7 @@ export class DebugOverlay {
 
     this.liveTimeBtn.addEventListener('click', () => {
       this.player.setTimeOverrideHour(null);
+      SettingsStore.setGlobal('timeOverrideHour', null);
       this.liveTimeBtn.classList.add('active');
       for (const b of presetBtns) b.classList.remove('active');
       this.refreshStats();
@@ -196,28 +209,31 @@ export class DebugOverlay {
       this.player.getFaceTracker().setPreviewCanvas(this.previewVisible ? this.previewCanvas : null);
     });
 
-    // 動態距離 Z 開關
+    // 動態距離 Z 開關（全域記憶）
     const dynZBtn = this.container.querySelector('[data-action="toggle-dyn-z"]') as HTMLButtonElement;
     dynZBtn.addEventListener('click', () => {
       const next = !this.player.isDynamicZEnabled();
       this.player.setDynamicZEnabled(next);
+      SettingsStore.setGlobal('dynamicZEnabled', next);
       dynZBtn.classList.toggle('active', next);
       dynZBtn.textContent = next ? '動態測距' : '固定 0.68m';
     });
 
-    // 追蹤靈敏度
+    // 追蹤靈敏度（全域記憶）
     const sensSlider = this.container.querySelector('[data-input="sensitivity"]') as HTMLInputElement;
     const sensVal = this.container.querySelector('[data-role="sensitivity-val"]')!;
     sensSlider.addEventListener('input', () => {
       const v = Number(sensSlider.value);
       this.player.getFaceTracker().setSensitivity(v);
+      SettingsStore.setGlobal('sensitivity', v);
       sensVal.textContent = `${v.toFixed(2)}×`;
     });
 
-    // 畫面外擴（overscan_ratio）即時調整
+    // 畫面外擴（overscan_ratio，依場景獨立記憶）
     this.overscanSlider.addEventListener('input', () => {
       const v = Number(this.overscanSlider.value);
       this.player.setOverscanRatio(v);
+      SettingsStore.setScene(this.player.getStats().sceneId, { overscanRatio: v });
       this.overscanVal.textContent = `${v.toFixed(2)}×`;
       this.refreshStats();
     });
@@ -278,6 +294,14 @@ export class DebugOverlay {
         btn.dataset.scene = item.id;
         btn.addEventListener('click', async () => {
           await this.player.loadScene(`./scenes/${item.id}/scene_config.json`);
+          SettingsStore.setGlobal('lastSceneId', item.id);
+          // 切場景時保留全域追蹤/時間偏好，並套用該場景獨立記憶的 overscan_ratio
+          const g = SettingsStore.load();
+          if (typeof g.dynamicZEnabled === 'boolean') this.player.setDynamicZEnabled(g.dynamicZEnabled);
+          if (g.timeOverrideHour !== undefined) this.player.setTimeOverrideHour(g.timeOverrideHour);
+          const sc = SettingsStore.getScene(item.id);
+          if (typeof sc.overscanRatio === 'number') this.player.setOverscanRatio(sc.overscanRatio);
+
           const nextOverscan = this.player.getOverscanRatio();
           this.overscanSlider.value = nextOverscan.toFixed(2);
           this.overscanVal.textContent = `${nextOverscan.toFixed(2)}×`;

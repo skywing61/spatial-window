@@ -2,6 +2,7 @@ import './style.css';
 import { SpatialWindowPlayer } from './core/SpatialWindowPlayer';
 import { DebugOverlay } from './ui/DebugOverlay';
 import type { WeatherOverridePreset } from './core/EnvironmentController';
+import { SettingsStore } from './core/SettingsStore';
 
 declare global {
   interface Window {
@@ -24,15 +25,35 @@ async function bootstrap(): Promise<void> {
   }
 
   const player = new SpatialWindowPlayer(canvas);
+  const saved = SettingsStore.load();
   const params = new URLSearchParams(window.location.search);
-  // ?scene=<資料夾名稱> 或 #<資料夾名稱>；資料夾放在 public/scenes/ 底下。
+  // ?scene=<資料夾名稱> 或 #<資料夾名稱>；未指定時優先恢復上次停留的場景
   const SCENE_ALIASES: Record<string, string> = { alishan: 'alishan_cypress_01' };
   const sceneFromUrl = (): string => {
-    const raw = params.get('scene') ?? (window.location.hash.slice(1) || 'alishan_cypress_01');
+    const raw =
+      params.get('scene') ??
+      (window.location.hash.slice(1) || saved.lastSceneId || 'alishan_cypress_01');
     return SCENE_ALIASES[raw] ?? raw;
   };
 
-  await player.loadScene(`./scenes/${sceneFromUrl()}/scene_config.json`);
+  const initialSceneId = sceneFromUrl();
+  await player.loadScene(`./scenes/${initialSceneId}/scene_config.json`);
+
+  // 套用全域記憶偏好（靈敏度、動態測距、對時模式）與該場景獨立記憶（畫面外擴）
+  if (typeof saved.sensitivity === 'number') {
+    player.getFaceTracker().setSensitivity(saved.sensitivity);
+  }
+  if (typeof saved.dynamicZEnabled === 'boolean') {
+    player.setDynamicZEnabled(saved.dynamicZEnabled);
+  }
+  if (saved.timeOverrideHour !== undefined) {
+    player.setTimeOverrideHour(saved.timeOverrideHour);
+  }
+  const sceneSaved = SettingsStore.getScene(initialSceneId);
+  if (typeof sceneSaved.overscanRatio === 'number') {
+    player.setOverscanRatio(sceneSaved.overscanRatio);
+  }
+
   new DebugOverlay(hudEl, player);
   window.addEventListener('hashchange', () => {
     if (!params.get('scene')) window.location.reload();
