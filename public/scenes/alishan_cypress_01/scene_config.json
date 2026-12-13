@@ -72,7 +72,7 @@
       "src_golden": "layers/L5_golden.jpg",
       "src_night": "layers/L5_night.jpg",
       "normal_map": "layers/L5_normal.webp",
-      "z_base": -0.05,
+      "z_base": -0.18,
       "render_order": 30,
       "motion": {
         "sway": 0.0035,
