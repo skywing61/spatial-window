@@ -49,7 +49,7 @@ export class DebugOverlay {
     const isLiveTime = initTimeOverride === null;
     this.container.innerHTML = `
       <div class="hud-header">
-        <span class="hud-title">Spatial · v19</span>
+        <span class="hud-title">Spatial · v20</span>
         <div class="hud-header-actions">
           <span class="hud-badge" data-role="fps">60 FPS</span>
           <button class="hud-btn" data-action="fullscreen">全螢幕</button>
@@ -64,21 +64,19 @@ export class DebugOverlay {
 
         <div class="hud-row">
           <span>對時光照</span>
-          <div class="hud-btn-group" style="align-items:center;">
-            <span class="hud-mono" style="color:#ffd479;font-weight:600;" data-role="time-label">12:00</span>
-            <button class="hud-btn" data-action="time-auto" title="快速鍵 A">自動(A)</button>
-            <button class="hud-btn${isLiveTime ? ' active' : ''}" data-action="time-live">即時對時</button>
-          </div>
+          <span class="hud-mono" style="color:#ffd479;font-weight:600;white-space:nowrap;" data-role="time-label">12:00</span>
         </div>
         <div class="hud-row">
           <input class="hud-slider" type="range" min="0" max="24" step="0.1" value="${(initTimeOverride ?? 12).toFixed(1)}" data-input="time-hour" />
         </div>
         <div class="hud-row">
-          <div class="hud-btn-group" style="width:100%;justify-content:space-between;">
+          <div class="hud-btn-group" style="width:100%;justify-content:space-between;flex-wrap:nowrap;gap:4px;">
             <button class="hud-btn" data-preset-hour="6.6">清晨</button>
             <button class="hud-btn" data-preset-hour="12.0">正午</button>
             <button class="hud-btn" data-preset-hour="16.75">黃昏</button>
             <button class="hud-btn" data-preset-hour="22.0">月夜</button>
+            <button class="hud-btn" data-action="time-auto" title="快速鍵 A">自動(A)</button>
+            <button class="hud-btn${isLiveTime ? ' active' : ''}" data-action="time-live">即時</button>
           </div>
         </div>
 
