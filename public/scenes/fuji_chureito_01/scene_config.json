@@ -1,6 +1,6 @@
 {
   "scene_id": "fuji_chureito_01",
-  "asset_version": 5,
+  "asset_version": 6,
   "overscan_ratio": 1.22,
   "content_zoom": 1.0,
   "screen_physical_size_m": [
@@ -73,7 +73,8 @@
       "render_order": 22,
       "fog": 0.0,
       "night_exposure": 0.15,
-      "visible": true
+      "visible": true,
+      "emissive_map": "layers/L3_emissive.jpg"
     },
     {
       "id": "L4",

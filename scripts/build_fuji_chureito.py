@@ -777,12 +777,174 @@ def stage_fix_night(api_key: str) -> None:
     print(f"[Updated Config] asset_version={cfg['asset_version']}, L1 fog=0.10, night_exposure=0.15")
 
 
+def stage_polish_ai(api_key: str) -> None:
+    """
+    以 Gemini Nano Banana 3 乾淨重修品質（不用生硬直線淡出）：
+    1. 乾淨重拆 L3（4K RGBA）：僅保留五重塔與緊鄰塔身的櫻花／杉木，徹底排除左下 L5 櫻枝與右上遠山斜坡
+    2. 乾淨重拆 L2（2K RGBA）：還原銳利白樺樹與谷地城鎮，徹底排除左右兩側重複遠山斜坡
+    3. 產出 L3 五重塔夜間古蹟打燈遮罩 L3_emissive.jpg（2K）
+    4. 產出 L1..L5 真實黃昏夕陽重打光（5 張 2K，無炫光）
+    """
+    master_2k = WORK_DIR / "master_2k.jpg"
+
+    # Step 1: 乾淨重拆 L2 (2K) 與 L3 (4K)
+    p_l2 = (
+        "Extract ONLY the midground Fujiyoshida valley town (tiled roofs, houses, winding streets) and the midground hillside cherry/pine/birch trees in the lower half, "
+        "extending continuously down to the bottom edge onto a 100% true transparent RGBA background. "
+        "COMPLETELY REMOVE the sky, Mount Fuji, AND ALL distant background mountain slopes/ridges on both the far left AND the far right (make everything above the valley town and midground tree crowns 100% transparent alpha = 0 so the distant mountain layer behind has ZERO duplicate ridges). "
+        "COMPLETELY REMOVE the five-story Chureito Pagoda, the large left-center cherry tree trunk and its arching upper canopy, and the bottom-left-center foreground cherry blossom cluster; seamlessly inpaint the valley town and hillside trees behind them. "
+        "Keep crisp natural tree edges (NO blurry smudging) and 100% pixel-perfect alignment with the input photograph."
+    )
+    p_l3 = (
+        "Extract ONLY the five-story vermilion-red Chureito Pagoda on the right-center TOGETHER WITH ONLY the immediate cherry blossom trees and dark cedar foliage directly hugging and hiding the pagoda's base down to the bottom-right edge, "
+        "onto a 100% true transparent RGBA background with crisp natural leaf/branch edges. "
+        "COMPLETELY REMOVE: "
+        "1) the entire foreground close-up pink cherry blossom branch/cluster on the bottom-left-center (x < 52%), "
+        "2) the distant background mountain slope and white birch/pine ridge on the far upper-right, "
+        "3) the Fujiyoshida valley town, Mount Fuji, the sky, and the left vertical cherry tree trunk. "
+        "Keep razor-sharp pagoda eaves, natural organic cherry blossom borders (NO straight cut lines), and 100% pixel-perfect alignment with the input photograph."
+    )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_l2 = pool.submit(
+            call_banana3_logged,
+            api_key,
+            p_l2,
+            WORK_DIR / "L2_clean_raw.png",
+            stage="polish_ai",
+            name="L2_clean",
+            input_image=master_2k,
+            transparent=True,
+            image_size="2K",
+        )
+        f_l3 = pool.submit(
+            call_banana3_logged,
+            api_key,
+            p_l3,
+            WORK_DIR / "L3_clean_raw.png",
+            stage="polish_ai",
+            name="L3_clean",
+            input_image=master_2k,
+            transparent=True,
+            image_size="4K",
+        )
+        f_l2.result()
+        f_l3.result()
+
+    clean_rgba_and_save_webp(WORK_DIR / "L2_clean_raw.png", (2720, 1530), OUT_DIR / "L2.webp")
+    clean_rgba_and_save_webp(WORK_DIR / "L3_clean_raw.png", (3840, 2160), OUT_DIR / "L3.webp")
+
+    # 同步更新本地法線與 L2_emissive Alpha 遮罩（0 API）
+    stage_normals()
+    em2_raw = WORK_DIR / "L2_emissive_ai_raw.png"
+    if em2_raw.exists():
+        em_im = np.array(Image.open(em2_raw).convert("RGB").resize((1920, 1080), Image.Resampling.LANCZOS), dtype=np.float32)
+        l2_a = np.array(Image.open(OUT_DIR / "L2.webp").convert("RGBA").resize((1920, 1080), Image.Resampling.LANCZOS))[:, :, 3:4] / 255.0
+        luma_em = 0.299 * em_im[:, :, 0] + 0.587 * em_im[:, :, 1] + 0.114 * em_im[:, :, 2]
+        clean_mask = np.clip((luma_em - 16.0) / 18.0, 0.0, 1.0)[:, :, None]
+        Image.fromarray(np.clip(em_im * clean_mask * l2_a, 0, 255).astype(np.uint8), "RGB").save(OUT_DIR / "L2_emissive.jpg", "JPEG", quality=90)
+
+    # 重算 L2_night / L3_night（0 API）
+    for lid in ("L2", "L3"):
+        rgba = np.array(Image.open(OUT_DIR / f"{lid}.webp").convert("RGBA").resize((1920, 1080), Image.Resampling.LANCZOS))
+        lin = srgb_to_linear(rgba[:, :, :3].astype(np.float32) / 255.0)
+        alpha = rgba[:, :, 3]
+        n_rgb = np.array(Image.open(OUT_DIR / f"{lid}_normal.webp").convert("RGB").resize((1920, 1080), Image.Resampling.LANCZOS), dtype=np.float32) / 255.0
+        side_lit = np.clip((n_rgb[:, :, 0] * 2.0 - 1.0) * 0.5 + 0.5, 0.0, 1.0)
+        night_lin = lin * np.array([0.64, 0.82, 1.24], dtype=np.float32) * (0.82 + 0.30 * side_lit[:, :, None])
+        night_srgb = np.clip(linear_to_srgb(night_lin) * 255.0, 0, 255).astype(np.uint8)
+        night_bgr = edge_pad_rgb_by_alpha(cv2.cvtColor(night_srgb, cv2.COLOR_RGB2BGR), alpha, radius=16)
+        Image.fromarray(cv2.cvtColor(night_bgr, cv2.COLOR_BGR2RGB), "RGB").save(OUT_DIR / f"{lid}_night.jpg", "JPEG", quality=90)
+
+    # Step 2: AI 真實黃昏重打光（5 張 2K）+ L3 五重塔夜間打燈遮罩（1 張 2K），併發 3
+    layer_desc = {
+        "L1": "distant snow-capped Mount Fuji and hazy mountain foothills (warm golden-pink alpenglow sunset on the snow ridges, deep violet-blue mountain shadows)",
+        "L2": "Fujiyoshida valley town tiled roofs and hillside trees in warm late-afternoon golden-hour sunset light",
+        "L3": "vermilion five-story Chureito Pagoda and surrounding pink cherry blossoms in warm golden-hour sunset light with glowing sunlit eaves and translucent warm-lit sakura petals",
+        "L4": "foreground dark-barked Japanese cherry tree trunk and arching pink cherry blossom canopy in warm golden-hour sunset light with glowing backlit sakura petals",
+        "L5": "extreme foreground close-up pink cherry blossom branch in warm golden-hour sunset light with delicate translucent sunlit petals",
+    }
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futs = {}
+        for lid, desc in layer_desc.items():
+            opaque_in = WORK_DIR / f"{lid}_polish_opaque.jpg"
+            make_clean_opaque_input(OUT_DIR / f"{lid}.webp", opaque_in)
+            raw_g = WORK_DIR / f"{lid}_golden_ai_raw.png"
+            p_g = (
+                f"Relight this isolated layer ({desc}) into photorealistic warm golden-hour sunset lighting "
+                f"(directional warm amber-gold sunlight from the side, natural warm highlights, soft cool-violet shadows). "
+                f"Keep the flat neutral gray background completely plain and untouched. "
+                f"Keep 100% pixel-perfect geometry and alignment with the input image. {NO_GLARE}"
+            )
+            fut = pool.submit(
+                call_banana3_logged,
+                api_key,
+                p_g,
+                raw_g,
+                stage="polish_ai",
+                name=f"{lid}_golden_ai",
+                input_image=opaque_in,
+                transparent=False,
+                image_size="2K",
+            )
+            futs[fut] = (lid, raw_g)
+
+        l3_opaque = WORK_DIR / "L3_polish_opaque.jpg"
+        if not l3_opaque.exists():
+            make_clean_opaque_input(OUT_DIR / "L3.webp", l3_opaque)
+        em3_raw = WORK_DIR / "L3_emissive_ai_raw.png"
+        p_em3 = (
+            "Generate a photorealistic nighttime architectural uplighting emissive mask strictly 100% pixel-aligned with this Chureito Pagoda layer. "
+            "Make the ENTIRE background, surrounding trees, and unlit areas 100% PURE SOLID BLACK RGB(0,0,0). "
+            "Illuminate ONLY the five-story Chureito Pagoda itself with tasteful, realistic warm golden-amber Japanese heritage spotlight uplighting "
+            "(soft warm light grazing the white plaster walls, vermilion pillars, and undersides of the tiered pagoda eaves, just like real Arakurayama Sengen Park night illumination). "
+            f"Keep all cherry trees and foliage dark black except a tiny gentle warm bounce right next to the pagoda base. {NO_GLARE}"
+        )
+        fut_em3 = pool.submit(
+            call_banana3_logged,
+            api_key,
+            p_em3,
+            em3_raw,
+            stage="polish_ai",
+            name="L3_emissive_ai",
+            input_image=l3_opaque,
+            transparent=False,
+            image_size="2K",
+        )
+
+        for fut in as_completed(futs):
+            lid, raw_g = futs[fut]
+            fut.result()
+            postprocess_variant(raw_g, OUT_DIR / f"{lid}.webp", OUT_DIR / f"{lid}_golden.jpg", target_size=(1920, 1080))
+
+        fut_em3.result()
+        em3 = np.array(Image.open(em3_raw).convert("RGB").resize((1920, 1080), Image.Resampling.LANCZOS), dtype=np.float32)
+        l3_a = np.array(Image.open(OUT_DIR / "L3.webp").convert("RGBA").resize((1920, 1080), Image.Resampling.LANCZOS))[:, :, 3:4] / 255.0
+        luma3 = 0.299 * em3[:, :, 0] + 0.587 * em3[:, :, 1] + 0.114 * em3[:, :, 2]
+        m3 = np.clip((luma3 - 18.0) / 20.0, 0.0, 1.0)[:, :, None]
+        # 適度節制亮度避免在 Shader *1.2 後過曝
+        Image.fromarray(np.clip(em3 * m3 * l3_a * 0.72, 0, 255).astype(np.uint8), "RGB").save(OUT_DIR / "L3_emissive.jpg", "JPEG", quality=90)
+        print(f"[Saved AI Emissive] L3_emissive.jpg ({(OUT_DIR / 'L3_emissive.jpg').stat().st_size // 1024} KB)")
+
+    # 更新 scene_config.json：加上 L3_emissive.jpg 並遞增 asset_version
+    cfg_path = SCENE_DIR / "scene_config.json"
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg["asset_version"] = int(cfg.get("asset_version", 5)) + 1
+    for layer in cfg.get("layers", []):
+        if layer.get("id") == "L3":
+            layer["emissive_map"] = "layers/L3_emissive.jpg"
+    cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    render_parallax_qa()
+    print(f"[Polish AI Done] asset_version={cfg['asset_version']}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--stage",
         required=True,
-        choices=["base", "outpaint", "split", "relight", "normals", "package", "qa", "fix_night"],
+        choices=["base", "outpaint", "split", "relight", "normals", "package", "qa", "fix_night", "polish_ai"],
     )
     args = parser.parse_args()
 
@@ -806,6 +968,8 @@ def main() -> None:
         stage_normals(api_key)
     elif args.stage == "fix_night":
         stage_fix_night(api_key)
+    elif args.stage == "polish_ai":
+        stage_polish_ai(api_key)
 
 
 if __name__ == "__main__":
