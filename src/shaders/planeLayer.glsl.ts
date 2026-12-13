@@ -69,6 +69,7 @@ export const planeLayerFragmentShader = /* glsl */ `
   uniform vec3 uSunDir;
   uniform vec3 uSunColor;
   uniform float uSunStrength;
+  uniform vec2 uCelestialPos;
   uniform vec3 uFogColor;
   uniform float uFogAmount;
   uniform int uDebugView;          // 0: RGB, 2: normal, 3: alpha
@@ -120,18 +121,34 @@ export const planeLayerFragmentShader = /* glsl */ `
       lin = swTimeGrade(lin, vec3(1.0), uNightTint, uNightFactor);
     }
 
-    // 3. 切線空間法線即時方向受光（跟隨 suncalc 太陽／月光方向移動）
+    // 3. 切線空間法線即時方向受光 + 樹幹側緣輪廓高光（跟隨太陽／月亮移動明顯掃過樹皮與葉片）
     if (uHasNormalMap && uSunStrength > 0.01) {
       vec3 nTex = texture2D(uNormalMap, vUv).rgb * 2.0 - 1.0;
       vec3 normal = normalize(nTex);
       vec3 sunDir = normalize(uSunDir);
       float ndotl = clamp(dot(normal, sunDir), 0.0, 1.0);
+      // 側緣輪廓光（斜側方向照在圓柱樹幹側面時產生清晰金／銀色亮邊）
+      float sideAlign = clamp(dot(normal.xy, sunDir.xy), 0.0, 1.0);
+      float curvature = clamp(1.0 - max(normal.z, 0.0), 0.0, 1.0);
+      float rim = pow(sideAlign, 1.4) * smoothstep(0.06, 0.45, curvature);
+
       vec3 sunLin = swSrgbToLinear(uSunColor);
-      // 夜晚轉為柔和清冷月光輪廓受光，白天／黃昏為溫暖斜射日光
-      float effectiveStrength = uSunStrength * mix(1.0, 0.42, uNightFactor);
-      float relief = mix(0.80, 1.32, ndotl);
-      vec3 shadeTint = mix(vec3(0.86, 0.91, 0.98), sunLin * 1.22, ndotl);
-      lin *= mix(vec3(1.0), shadeTint * relief, effectiveStrength * 0.58);
+      float effectiveStrength = uSunStrength * mix(1.0, 0.92, uNightFactor);
+      float relief = mix(0.56, 1.48, ndotl);
+      vec3 shadowTint = mix(vec3(0.76, 0.84, 0.96), vec3(0.62, 0.72, 0.95), uNightFactor);
+      vec3 litTint = mix(sunLin * 1.32, vec3(0.88, 1.04, 1.38), uNightFactor);
+      vec3 shadeTint = mix(shadowTint, litTint, ndotl);
+      lin *= mix(vec3(1.0), shadeTint * relief, effectiveStrength * 0.78);
+
+      vec3 rimCol = mix(sunLin * 0.55, vec3(0.32, 0.46, 0.74), uNightFactor);
+      lin += lin * rimCol * rim * effectiveStrength * 1.15;
+    } else if (uSunStrength > 0.01) {
+      // 遠中景（L1/L2）：依太陽／月亮在天空的水平位置做柔和方向散射與受光傾斜
+      float distX = clamp((vUv.x - uCelestialPos.x) * 1.8, -1.0, 1.0);
+      float radialGlow = exp(-abs(distX) * 1.65) * smoothstep(0.15, 0.85, vUv.y);
+      float sideBias = mix(0.86, 1.18, radialGlow);
+      vec3 scatterTint = mix(swSrgbToLinear(uSunColor) * 0.14, vec3(0.10, 0.16, 0.30), uNightFactor);
+      lin = lin * mix(1.0, sideBias, uSunStrength * 0.65) + scatterTint * radialGlow * (0.28 + uGoldenFactor * 0.55 + uNightFactor * 0.35);
     }
 
     // 4. 遠景層垂直梯度空氣透視融合（雲海處輕微、越靠近遠山山脊頂部與邊緣越自然融入地平線天色）

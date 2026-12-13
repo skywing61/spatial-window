@@ -23,6 +23,7 @@ export interface EnvironmentFrameState {
   sunDir: THREE.Vector3;
   sunScreenPos: THREE.Vector2;
   moonScreenPos: THREE.Vector2;
+  celestialScreenPos: THREE.Vector2;
   sunGlowStrength: number;
   nightFactor: number; // 0..1
   goldenFactor: number; // 0..1 晨昏霞光權重
@@ -107,6 +108,7 @@ export class EnvironmentController {
       sunDir: new THREE.Vector3(0.3, 0.7, 0.6).normalize(),
       sunScreenPos: new THREE.Vector2(0.42, 0.76),
       moonScreenPos: new THREE.Vector2(0.42, 0.76),
+      celestialScreenPos: new THREE.Vector2(0.42, 0.76),
       sunGlowStrength: 0.25,
       nightFactor: 0.0,
       goldenFactor: 0.0,
@@ -333,10 +335,6 @@ export class EnvironmentController {
     // 此版本 suncalc 回傳標準地理方位角（度，0°=北, 90°=東, 180°=南, 270°=西）與仰角（度）
     const compassAzimuthDeg = ((sunPos.azimuth % 360) + 360) % 360;
     const altDeg = sunPos.altitude;
-    const altRad = THREE.MathUtils.degToRad(altDeg);
-    const relAzimuth = THREE.MathUtils.degToRad(
-      compassAzimuthDeg - this.cfg.location.facing_azimuth_deg,
-    );
 
     // 日夜權重：仰角 -10° 以下全夜 (1)，+4° 以上全日 (0)，讓日出與黃昏完整呈現暖橘金光而不被過早壓暗
     const nightFactor = 1.0 - THREE.MathUtils.smoothstep(altDeg, -10, 4);
@@ -344,29 +342,46 @@ export class EnvironmentController {
     const goldenFactor =
       THREE.MathUtils.smoothstep(altDeg, -8, 1) * (1.0 - THREE.MathUtils.smoothstep(altDeg, 7, 20));
 
-    // 3D 光源向量（窗外朝 -Z，建物法線主要朝 +Z）
-    const cosAlt = Math.cos(Math.max(altRad, -0.15));
-    const sx = Math.sin(relAzimuth) * cosAlt;
-    const sy = Math.max(0.08, Math.sin(Math.max(altRad, 0.05)));
-    const sz = Math.max(0.28, Math.cos(relAzimuth) * cosAlt * 0.55 + 0.62);
-    this.state.sunDir.set(sx, sy, sz).normalize();
-
-    // 太陽平滑拋物弧線軌跡（以正午 12:00 位於中央偏左 x=0.42 最高點，06:00~18:00 自然東升西落無跳變）
-    const dayPhase = THREE.MathUtils.clamp((localHour - 12.0) / 6.0, -1.2, 1.2);
+    // 太陽平滑拋物弧線軌跡（以正午 12:00 位於中央偏左 x=0.42 最高點，06:00~18:00 東升西落）
+    const dayPhase = THREE.MathUtils.clamp((localHour - 12.0) / 6.0, -1.25, 1.25);
     const sunArc = Math.max(0, Math.cos(THREE.MathUtils.clamp(dayPhase, -1, 1) * Math.PI * 0.5));
     this.state.sunScreenPos.set(
-      0.42 + dayPhase * 0.14,
-      0.52 + sunArc * 0.30,
+      0.42 + dayPhase * 0.22,
+      0.50 + sunArc * 0.34,
     );
 
-    // 月亮平滑拋物弧線軌跡（以午夜 00:00 位於中央偏左 x=0.42 最高點，18:00~06:00 自然東升西落）
+    // 月亮平滑拋物弧線軌跡（以午夜 00:00 位於中央偏左 x=0.42 最高點，18:00~06:00 東升西落）
     const nightHour = localHour >= 12 ? localHour - 24 : localHour; // -12..+12，午夜 00:00 = 0
-    const nightPhase = THREE.MathUtils.clamp(nightHour / 6.0, -1.2, 1.2);
+    const nightPhase = THREE.MathUtils.clamp(nightHour / 6.0, -1.25, 1.25);
     const moonArc = Math.max(0, Math.cos(THREE.MathUtils.clamp(nightPhase, -1, 1) * Math.PI * 0.5));
     this.state.moonScreenPos.set(
-      0.42 + nightPhase * 0.14,
-      0.52 + moonArc * 0.27,
+      0.42 + nightPhase * 0.22,
+      0.50 + moonArc * 0.32,
     );
+
+    // 目前主光源追蹤（白天跟隨太陽、夜晚跟隨月亮），直接驅動螢幕法線側光與場景受光掃描
+    const dayLx = Math.sin(THREE.MathUtils.clamp(dayPhase, -1, 1) * 1.25);
+    const dayLy = 0.14 + sunArc * 0.54;
+    const dayLz = 0.14 + sunArc * 0.16;
+
+    const nightLx = Math.sin(THREE.MathUtils.clamp(nightPhase, -1, 1) * 1.25);
+    const nightLy = 0.16 + moonArc * 0.52;
+    const nightLz = 0.16 + moonArc * 0.18;
+
+    this.state.sunDir
+      .set(
+        THREE.MathUtils.lerp(dayLx, nightLx, nightFactor),
+        THREE.MathUtils.lerp(dayLy, nightLy, nightFactor),
+        THREE.MathUtils.lerp(dayLz, nightLz, nightFactor),
+      )
+      .normalize();
+
+    this.state.celestialScreenPos.lerpVectors(
+      this.state.sunScreenPos,
+      this.state.moonScreenPos,
+      nightFactor,
+    );
+
     this.state.sunGlowStrength = THREE.MathUtils.clamp(
       0.18 * (1 - nightFactor) + goldenFactor * 0.72,
       0,

@@ -94,14 +94,16 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
         vec3 col = mix(uHorizonColor, midSky, smoothstep(0.46, 0.74, h));
         col = mix(col, uZenithColor, smoothstep(0.68, 1.0, h));
 
-        // 2. 太陽 Mie 散射柔和光暈（無硬邊白球，隨時間平滑走弧線）
+        // 2. 太陽本體（真實 0.5° 視角小日輪 r≈0.0085）＋ 緊緻日冕 ＋ 柔和 Mie 霞光
         vec2 aspectDelta = (vUv - uSunScreenPos) * vec2(1.777, 1.0);
         float sunDist = length(aspectDelta);
-        float wideGlow = exp(-sunDist * 2.1) * uSunGlowStrength * 0.65;
-        float tightGlow = exp(-sunDist * 6.0) * uSunGlowStrength * 0.35;
-        float softCore = exp(-sunDist * 16.0) * (1.0 - uNightFactor * 0.95) * (0.25 + uGoldenFactor * 0.45);
+        float sunVis = (1.0 - smoothstep(0.65, 0.96, uNightFactor)) * smoothstep(0.49, 0.56, uSunScreenPos.y);
+        float wideGlow = exp(-sunDist * 2.6) * uSunGlowStrength * 0.56;
+        float tightGlow = exp(-sunDist * 11.0) * uSunGlowStrength * 0.34;
+        float corona = exp(-sunDist * 34.0) * (0.48 + uGoldenFactor * 0.42) * sunVis;
+        float sunDisc = smoothstep(0.0105, 0.0068, sunDist) * (1.0 - uCloudCover * 0.45) * sunVis;
         col += uGlowColor * (wideGlow + tightGlow) * (1.0 - uCloudCover * 0.35);
-        col += mix(vec3(1.0, 0.98, 0.92), uGlowColor * 1.2, uGoldenFactor) * softCore;
+        col += mix(vec3(1.0, 0.97, 0.88), uGlowColor * 1.28, uGoldenFactor) * (corona + sunDisc * 1.35);
 
         // 晨昏地平線水平金霞帶
         float horizonBand = exp(-pow((h - 0.56) * 4.5, 2.0)) * uGoldenFactor;
@@ -123,15 +125,15 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
           vec3 brightStars = starLayer(vUv, vec2(140.0, 79.0), 0.978, 420.0, 29.7) * 1.05;
           col += (fineStars + brightStars) * starVis * horizonFade;
 
-          // 月亮隨 uMoonScreenPos 在中央偏左山谷上空自然東升西落
+          // 月亮隨 uMoonScreenPos 在中央偏左山谷上空自然東升西落（與太陽相同 0.5° 天體比例 r≈0.0092）
           vec2 moonDelta = (vUv - uMoonScreenPos) * vec2(1.777, 1.0);
           float moonDist = length(moonDelta);
-          float moonDisc = smoothstep(0.021, 0.016, moonDist);
-          float moonHaloTight = exp(-moonDist * 16.0) * 0.22;
-          float moonHaloWide = exp(-moonDist * 4.5) * 0.09;
-          float moonVis = smoothstep(0.45, 0.90, uNightFactor) * smoothstep(0.50, 0.58, uMoonScreenPos.y);
-          col += vec3(0.86, 0.92, 1.0) * moonDisc * 0.92 * moonVis;
-          col += vec3(0.45, 0.60, 0.88) * (moonHaloTight + moonHaloWide) * moonVis;
+          float moonDisc = smoothstep(0.0110, 0.0078, moonDist);
+          float moonHaloTight = exp(-moonDist * 26.0) * 0.24;
+          float moonHaloWide = exp(-moonDist * 6.0) * 0.075;
+          float moonVis = smoothstep(0.45, 0.90, uNightFactor) * smoothstep(0.49, 0.56, uMoonScreenPos.y);
+          col += vec3(0.90, 0.94, 1.0) * moonDisc * 1.02 * moonVis;
+          col += vec3(0.48, 0.64, 0.92) * (moonHaloTight + moonHaloWide) * moonVis;
         }
 
         // 極微弱 8-bit 抖動（Dithering），徹底消除深色夜空漸層色帶

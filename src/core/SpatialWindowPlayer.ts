@@ -89,7 +89,7 @@ export class SpatialWindowPlayer {
 
   // 即時調校狀態
   private depthMultiplier = 1.0;
-  private lightStrength = 0.45;
+  private lightStrength = 0.88;
   private debugView: DebugViewMode = 0;
   private coverage: LayerCoverage[] = [];
   private safeZone = { maxX: 0, maxY: 0, minZ: 0 };
@@ -317,6 +317,7 @@ export class SpatialWindowPlayer {
         uSunDir: { value: new THREE.Vector3(0.3, 0.7, 0.6).normalize() },
         uSunColor: { value: new THREE.Color('#fff5e0') },
         uSunStrength: { value: this.lightStrength },
+        uCelestialPos: { value: new THREE.Vector2(0.42, 0.76) },
         uFogColor: { value: new THREE.Color('#b8cbe0') },
         uFogAmount: { value: THREE.MathUtils.clamp(cfg.fog ?? 0, 0, 0.35) },
         uDebugView: { value: this.debugView },
@@ -590,6 +591,9 @@ export class SpatialWindowPlayer {
       }
       if (u.uSunStrength) {
         u.uSunStrength.value = this.lightStrength;
+      }
+      if (u.uCelestialPos) {
+        u.uCelestialPos.value.copy(env.celestialScreenPos);
       }
       if (u.uFogColor) {
         u.uFogColor.value.copy(env.fogColor);
