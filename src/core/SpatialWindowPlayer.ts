@@ -568,6 +568,7 @@ export class SpatialWindowPlayer {
       skyU.uHorizonColor.value.copy(env.horizonColor);
       skyU.uGlowColor.value.copy(env.glowColor);
       skyU.uSunScreenPos.value.copy(env.sunScreenPos);
+      if (skyU.uMoonScreenPos) skyU.uMoonScreenPos.value.copy(env.moonScreenPos);
       skyU.uSunGlowStrength.value = env.sunGlowStrength;
       skyU.uNightFactor.value = env.nightFactor;
       if (skyU.uGoldenFactor) skyU.uGoldenFactor.value = env.goldenFactor;

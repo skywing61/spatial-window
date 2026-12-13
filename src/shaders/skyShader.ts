@@ -3,8 +3,10 @@ import { colorGradeGlsl } from './colorGrade.glsl';
 
 /**
  * 24 小時物理大氣漸層天空 3D 平面（renderOrder: 5, depthWrite: false）。
- * 放置於與最遠層 L1 相同深度（緊貼 L1 後方 0.05m），確保太陽、雲層、星空
- * 與遠山山脊在任意視角下 100% 鎖死同步、絕不相對滑移。
+ * - 與 L1 遠山鎖死同深度平面（零相對滑移）
+ * - 純解析 C∞ 平滑高空薄雲（徹底無格線／無方形區塊）
+ * - 太陽與月亮依時間自然東升西落平滑弧線（正午／午夜皆聚焦中央偏左山谷上空）
+ * - 圓形針尖繁星 + 1/255 抖動零色帶
  */
 export function createSkyBackdropMesh(width: number, height: number, zPos: number): THREE.Mesh {
   const geom = new THREE.PlaneGeometry(width, height, 1, 1);
@@ -12,10 +14,11 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
     depthWrite: false,
     depthTest: true,
     uniforms: {
-      uZenithColor: { value: new THREE.Color('#3f7cc0') },
-      uHorizonColor: { value: new THREE.Color('#d4e7f7') },
+      uZenithColor: { value: new THREE.Color('#4b84c4') },
+      uHorizonColor: { value: new THREE.Color('#dfeaf2') },
       uGlowColor: { value: new THREE.Color('#ff9d52') },
-      uSunScreenPos: { value: new THREE.Vector2(0.5, 0.72) },
+      uSunScreenPos: { value: new THREE.Vector2(0.42, 0.76) },
+      uMoonScreenPos: { value: new THREE.Vector2(0.42, 0.76) },
       uSunGlowStrength: { value: 0.35 },
       uNightFactor: { value: 0.0 },
       uGoldenFactor: { value: 0.0 },
@@ -34,6 +37,7 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
       uniform vec3 uHorizonColor;
       uniform vec3 uGlowColor;
       uniform vec2 uSunScreenPos;
+      uniform vec2 uMoonScreenPos;
       uniform float uSunGlowStrength;
       uniform float uNightFactor;
       uniform float uGoldenFactor;
@@ -52,42 +56,25 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
         return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453123);
       }
 
-      float vnoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        float a = hash21(i);
-        float b = hash21(i + vec2(1.0, 0.0));
-        float c = hash21(i + vec2(0.0, 1.0));
-        float d = hash21(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      // 純解析無網格平滑薄雲場（C∞ 連續三角波疊加，數學上絕無任何方形或旋轉區塊接縫）
+      float smoothCirrus(vec2 uv, float t) {
+        vec2 p = vec2(uv.x * 6.5 + t * 0.015, uv.y * 12.0 - t * 0.003);
+        float w1 = sin(p.x * 1.1 + sin(p.y * 0.85) * 1.4) * cos(p.y * 0.75 + cos(p.x * 0.6) * 0.9);
+        float w2 = sin(p.x * 2.3 - p.y * 0.9 + 1.7) * cos(p.y * 1.6 + p.x * 0.7);
+        float w3 = sin(p.x * 4.1 + p.y * 1.8 - 0.8) * 0.5;
+        return 0.5 + 0.28 * w1 + 0.14 * w2 + 0.08 * w3;
       }
 
-      // 輕量 4 層拉長 FBM，模擬真實高空絲狀卷雲
-      float cirrusFbm(vec2 p) {
-        float v = 0.0;
-        float amp = 0.52;
-        mat2 rot = mat2(0.84, 0.54, -0.54, 0.84);
-        for (int i = 0; i < 4; i++) {
-          v += amp * vnoise(p);
-          p = rot * p * 2.08 + vec2(13.1, 7.7);
-          amp *= 0.48;
-        }
-        return v;
-      }
-
-      // 單層真實針尖圓形星野（嚴格限制於格子安全半徑內平滑歸零，數學上 100% 零切邊）
+      // 單層真實針尖圓形星野（嚴格限制於格子安全半徑內平滑歸零，100% 零切邊）
       vec3 starLayer(vec2 uv, vec2 scale, float threshold, float sizePow, float timeOffset) {
         vec2 st = uv * scale;
         vec2 id = floor(st);
         vec2 f = fract(st) - 0.5;
         float rnd = hash21(id + timeOffset);
         if (rnd < threshold) return vec3(0.0);
-        // 偏移限制於 ±0.20，確保距離格子邊緣 (±0.5) 至少留有 0.30 安全餘裕
         vec2 jitter = (hash22(id + timeOffset * 3.7) - 0.5) * 0.40;
         vec2 d = f - jitter;
         float dist = length(d);
-        // 在 r = 0.27 處強制歸零（< 0.30 安全半徑），徹底杜絕任何格子切邊
         float cellMask = smoothstep(0.27, 0.04, dist);
         if (cellMask <= 0.0) return vec3(0.0);
         float dist2 = dist * dist;
@@ -102,12 +89,12 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
       void main() {
         float h = clamp(vUv.y, 0.0, 1.0);
 
-        // 1. 三段大氣漸層：山脊高度 (h <= 0.58) 保持柔和地平線霧氣色，往上再平順過渡至清澈天頂
+        // 1. 三段大氣漸層
         vec3 midSky = mix(uHorizonColor, uZenithColor, 0.36);
         vec3 col = mix(uHorizonColor, midSky, smoothstep(0.46, 0.74, h));
         col = mix(col, uZenithColor, smoothstep(0.68, 1.0, h));
 
-        // 2. 太陽 Mie 散射柔和光暈（無硬邊白球）
+        // 2. 太陽 Mie 散射柔和光暈（無硬邊白球，隨時間平滑走弧線）
         vec2 aspectDelta = (vUv - uSunScreenPos) * vec2(1.777, 1.0);
         float sunDist = length(aspectDelta);
         float wideGlow = exp(-sunDist * 2.1) * uSunGlowStrength * 0.65;
@@ -120,34 +107,29 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
         float horizonBand = exp(-pow((h - 0.56) * 4.5, 2.0)) * uGoldenFactor;
         col += uGlowColor * horizonBand * 0.34;
 
-        // 3. 輕薄高空細絲捲雲（深夜淡出，確保夜空純淨無暗部色塊）
-        float skyMask = smoothstep(0.56, 0.82, h);
-        vec2 cloudUv = vec2(vUv.x * 3.1 + uTime * 0.0022, vUv.y * 4.4 - uTime * 0.0004);
-        float c1 = cirrusFbm(cloudUv);
-        float c2 = cirrusFbm(cloudUv * 2.1 + vec2(4.2, -2.1));
-        float cloudDensity = smoothstep(0.54 - uCloudCover * 0.12, 0.88, c1 * 0.65 + c2 * 0.35) * skyMask * (1.0 - uNightFactor * 0.92);
+        // 3. 純解析平滑高空薄雲（零方塊網格，深夜淡出保持純淨夜空）
+        float skyMask = smoothstep(0.58, 0.84, h);
+        float cVal = smoothCirrus(vUv, uTime);
+        float cloudDensity = smoothstep(0.56 - uCloudCover * 0.10, 0.88, cVal) * skyMask * (1.0 - uNightFactor * 0.92);
         vec3 dayCloudCol = mix(vec3(0.95, 0.97, 1.0), vec3(1.0, 0.72, 0.50), uGoldenFactor * 0.88);
-        vec3 nightCloudCol = vec3(0.09, 0.14, 0.23);
-        vec3 cloudCol = mix(dayCloudCol, nightCloudCol, uNightFactor);
-        cloudCol += uGlowColor * exp(-sunDist * 3.0) * (0.22 + uGoldenFactor * 0.40) * (1.0 - uNightFactor);
-        col = mix(col, cloudCol, cloudDensity * (0.28 + uCloudCover * 0.22));
+        vec3 cloudCol = dayCloudCol + uGlowColor * exp(-sunDist * 3.0) * (0.22 + uGoldenFactor * 0.40) * (1.0 - uNightFactor);
+        col = mix(col, cloudCol, cloudDensity * (0.24 + uCloudCover * 0.18));
 
-        // 4. 深夜雙層真實圓形星空 + 中央偏左柔和明月與大氣月暈
+        // 4. 深夜雙層真實圓形星空 + 隨時間移動的柔和明月與大氣月暈
         float starVis = smoothstep(0.38, 0.88, uNightFactor) * (1.0 - cloudDensity * 0.75);
         if (starVis > 0.01 && h > 0.40) {
           float horizonFade = smoothstep(0.42, 0.62, h);
-          // 微星層（細密針尖星點）與亮星層（清透小亮星，零切邊）
           vec3 fineStars = starLayer(vUv, vec2(260.0, 146.0), 0.955, 360.0, 3.1) * 0.68;
           vec3 brightStars = starLayer(vUv, vec2(140.0, 79.0), 0.978, 420.0, 29.7) * 1.05;
           col += (fineStars + brightStars) * starVis * horizonFade;
 
-          // 柔和明月固定於中央偏左山谷上空 (0.42, 0.74)，帶自然銀藍大氣月暈
-          vec2 moonDelta = (vUv - vec2(0.42, 0.74)) * vec2(1.777, 1.0);
+          // 月亮隨 uMoonScreenPos 在中央偏左山谷上空自然東升西落
+          vec2 moonDelta = (vUv - uMoonScreenPos) * vec2(1.777, 1.0);
           float moonDist = length(moonDelta);
-          float moonDisc = smoothstep(0.022, 0.017, moonDist);
+          float moonDisc = smoothstep(0.021, 0.016, moonDist);
           float moonHaloTight = exp(-moonDist * 16.0) * 0.22;
           float moonHaloWide = exp(-moonDist * 4.5) * 0.09;
-          float moonVis = smoothstep(0.45, 0.90, uNightFactor);
+          float moonVis = smoothstep(0.45, 0.90, uNightFactor) * smoothstep(0.50, 0.58, uMoonScreenPos.y);
           col += vec3(0.86, 0.92, 1.0) * moonDisc * 0.92 * moonVis;
           col += vec3(0.45, 0.60, 0.88) * (moonHaloTight + moonHaloWide) * moonVis;
         }

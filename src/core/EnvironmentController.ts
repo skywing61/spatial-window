@@ -22,6 +22,7 @@ export interface EnvironmentFrameState {
   sunAzimuthDeg: number;
   sunDir: THREE.Vector3;
   sunScreenPos: THREE.Vector2;
+  moonScreenPos: THREE.Vector2;
   sunGlowStrength: number;
   nightFactor: number; // 0..1
   goldenFactor: number; // 0..1 晨昏霞光權重
@@ -104,7 +105,8 @@ export class EnvironmentController {
       sunAltitudeDeg: 35,
       sunAzimuthDeg: 180,
       sunDir: new THREE.Vector3(0.3, 0.7, 0.6).normalize(),
-      sunScreenPos: new THREE.Vector2(0.5, 0.72),
+      sunScreenPos: new THREE.Vector2(0.42, 0.76),
+      moonScreenPos: new THREE.Vector2(0.42, 0.76),
       sunGlowStrength: 0.25,
       nightFactor: 0.0,
       goldenFactor: 0.0,
@@ -349,11 +351,21 @@ export class EnvironmentController {
     const sz = Math.max(0.28, Math.cos(relAzimuth) * cosAlt * 0.55 + 0.62);
     this.state.sunDir.set(sx, sy, sz).normalize();
 
-    // 太陽在天空畫面的投影位置：聚焦於畫面中央偏左 (x ≈ 0.37~0.46) 的開闊山谷缺口，隨仰角自然升降
-    const normAz = Math.atan2(Math.sin(relAzimuth), Math.cos(relAzimuth)); // -PI..PI
+    // 太陽平滑拋物弧線軌跡（以正午 12:00 位於中央偏左 x=0.42 最高點，06:00~18:00 自然東升西落無跳變）
+    const dayPhase = THREE.MathUtils.clamp((localHour - 12.0) / 6.0, -1.2, 1.2);
+    const sunArc = Math.max(0, Math.cos(THREE.MathUtils.clamp(dayPhase, -1, 1) * Math.PI * 0.5));
     this.state.sunScreenPos.set(
-      THREE.MathUtils.clamp(0.42 + (normAz / Math.PI) * 0.08, 0.36, 0.48),
-      THREE.MathUtils.clamp(0.56 + (Math.max(altDeg, -4) / 70) * 0.28, 0.54, 0.84),
+      0.42 + dayPhase * 0.14,
+      0.52 + sunArc * 0.30,
+    );
+
+    // 月亮平滑拋物弧線軌跡（以午夜 00:00 位於中央偏左 x=0.42 最高點，18:00~06:00 自然東升西落）
+    const nightHour = localHour >= 12 ? localHour - 24 : localHour; // -12..+12，午夜 00:00 = 0
+    const nightPhase = THREE.MathUtils.clamp(nightHour / 6.0, -1.2, 1.2);
+    const moonArc = Math.max(0, Math.cos(THREE.MathUtils.clamp(nightPhase, -1, 1) * Math.PI * 0.5));
+    this.state.moonScreenPos.set(
+      0.42 + nightPhase * 0.14,
+      0.52 + moonArc * 0.27,
     );
     this.state.sunGlowStrength = THREE.MathUtils.clamp(
       0.18 * (1 - nightFactor) + goldenFactor * 0.72,
