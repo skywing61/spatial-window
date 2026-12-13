@@ -754,15 +754,21 @@ export class SpatialWindowPlayer {
     const vh = Math.max(window.innerHeight, 1);
     const [sw, sh] = this.config?.screen_physical_size_m ?? [16, 9];
     const windowAspect = sw / sh;
+    const viewAspect = vw / vh;
     let w = vw;
     let h = vh;
-    if (vw / vh < 1) {
+    if (viewAspect < 1) {
+      // 手機直拿：等比縮進寬度、上下留黑邊
       h = Math.min(vh, Math.round(vw / windowAspect));
+    } else if (viewAspect > windowAspect * 1.05) {
+      // 超寬手機橫拿（如 iPhone 2.16:1）：鎖定 16:9 實體窗比例置中，避免上下被額外裁切放大
+      w = Math.min(vw, Math.round(vh * windowAspect));
     }
     const style = this.canvas.style;
     style.width = `${w}px`;
     style.height = `${h}px`;
     style.marginTop = h < vh ? `${Math.round((vh - h) / 2)}px` : '0px';
+    style.marginLeft = w < vw ? `${Math.round((vw - w) / 2)}px` : '0px';
     this.renderer.setSize(w, h, false);
     this.offAxisCamera?.setViewportAspect(w / h);
   }

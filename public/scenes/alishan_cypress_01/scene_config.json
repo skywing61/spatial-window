@@ -1,6 +1,6 @@
 {
   "scene_id": "alishan_cypress_01",
-  "overscan_ratio": 1.18,
+  "overscan_ratio": 1.09,
   "content_zoom": 1.0,
   "screen_physical_size_m": [0.95, 0.53],
   "default_eye_pos_m": [0.0, 0.0, 0.68],
