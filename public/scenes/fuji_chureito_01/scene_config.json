@@ -1,6 +1,6 @@
 {
   "scene_id": "fuji_chureito_01",
-  "asset_version": 1,
+  "asset_version": 2,
   "overscan_ratio": 1.22,
   "content_zoom": 1.0,
   "screen_physical_size_m": [
@@ -44,8 +44,8 @@
       "src_night": "layers/L1_night.jpg",
       "z_base": -40.0,
       "render_order": 10,
-      "fog": 0.18,
-      "night_exposure": 0.24,
+      "fog": 0.1,
+      "night_exposure": 0.15,
       "visible": true
     },
     {

@@ -704,9 +704,86 @@ def stage_package() -> None:
         print(f"[API Usage Summary] 總呼叫 {len(records)} 次 (2K: {c2k} 次, 4K: {c4k} 次)")
 
 
+def stage_fix_night(api_key: str) -> None:
+    """
+    針對實機夜景 QA 的精準修復（僅花 1 次 2K API 呼叫）：
+    1. 用 Nano Banana 3 產出語意精準的富士吉田城鎮夜景窗光／路燈遮罩（取代隨機圓點假燈）
+    2. 純本地重算 L1_night.jpg：壓深火山岩坡與遠山暗部進深邃午夜藍，僅讓山頂積雪泛出清冷月光，消除灰白剪貼感
+    3. 調整 scene_config.json（L1 fog: 0.10, night_exposure: 0.145, asset_version: 2）
+    """
+    target_size = (1920, 1080)
+
+    # 1. 僅花 1 次 2K API：語意精準的 L2_emissive.jpg
+    l2_opaque = WORK_DIR / "L2_opaque_in.jpg"
+    make_clean_opaque_input(OUT_DIR / "L2.webp", l2_opaque)
+    em_raw = WORK_DIR / "L2_emissive_ai_raw.png"
+    p_emissive = (
+        "Generate a photorealistic nighttime city-lights emissive light map strictly 100% pixel-aligned with this Fujiyoshida valley town photograph. "
+        "CRITICAL RULES: "
+        "- Make the ENTIRE sky, mountains, tree canopies, unlit roofs, and background 100% PURE SOLID BLACK RGB(0,0,0). "
+        "- Illuminate ONLY real architectural house windows, cozy warm-amber streetlights tracing the actual winding town roads, "
+        "and subtle warm light pools bouncing softly off nearby walls and streets — strictly following the real buildings and road layout in the valley town. "
+        "- Lights in the far valley must be tiny, dense, soft clusters along streets; nearer houses show realistic small rectangular lit windows (NOT random floating round dots, NOT cyberpunk neon). "
+        "- Keep all cherry blossom trees and forest areas 100% dark black. "
+        f"100% pixel-perfect alignment. {NO_GLARE}"
+    )
+    call_banana3_logged(
+        api_key,
+        p_emissive,
+        em_raw,
+        stage="fix_night",
+        name="L2_emissive_ai",
+        input_image=l2_opaque,
+        transparent=False,
+        image_size="2K",
+    )
+
+    em_im = np.array(Image.open(em_raw).convert("RGB").resize(target_size, Image.Resampling.LANCZOS), dtype=np.float32)
+    l2_a = np.array(Image.open(OUT_DIR / "L2.webp").convert("RGBA").resize(target_size, Image.Resampling.LANCZOS))[:, :, 3:4] / 255.0
+    # 抑制 AI 在純黑處可能留下的微弱底噪（<16 歸零），保留真實窗光與街道暖暈
+    luma_em = 0.299 * em_im[:, :, 0] + 0.587 * em_im[:, :, 1] + 0.114 * em_im[:, :, 2]
+    clean_mask = np.clip((luma_em - 16.0) / 18.0, 0.0, 1.0)[:, :, None]
+    em_clean = em_im * clean_mask * l2_a
+    Image.fromarray(np.clip(em_clean, 0, 255).astype(np.uint8), "RGB").save(OUT_DIR / "L2_emissive.jpg", "JPEG", quality=90)
+    print(f"[Fixed AI Emissive] L2_emissive.jpg ({(OUT_DIR / 'L2_emissive.jpg').stat().st_size // 1024} KB)")
+
+    # 2. 純本地重算 L1_night.jpg：拉開富士山雪頂與深藍山體的真實月夜對比（0 API）
+    rgba = np.array(Image.open(OUT_DIR / "L1.webp").convert("RGBA").resize(target_size, Image.Resampling.LANCZOS))
+    rgb = rgba[:, :, :3].astype(np.float32) / 255.0
+    alpha = rgba[:, :, 3]
+    lin = srgb_to_linear(rgb)
+    luma = 0.2126 * lin[:, :, 0] + 0.7152 * lin[:, :, 1] + 0.722 * 0.0 + 0.0722 * lin[:, :, 2]
+
+    # 壓深中暗部火山岩坡與遠山，僅保留高反照率雪頂的清冷銀藍反光
+    contrast = np.power(np.clip(luma, 1e-4, 1.0), 1.65) / np.maximum(luma, 1e-4)
+    snow_mask = np.clip((luma - 0.36) / 0.35, 0.0, 1.0)[:, :, None]
+    rock_tint = np.array([0.28, 0.42, 0.78], dtype=np.float32)
+    snow_tint = np.array([0.72, 0.86, 1.18], dtype=np.float32)
+    night_lin = lin * contrast[:, :, None] * (rock_tint * (1.0 - snow_mask) + snow_tint * snow_mask)
+    night_srgb = np.clip(linear_to_srgb(night_lin) * 255.0, 0, 255).astype(np.uint8)
+    night_bgr = edge_pad_rgb_by_alpha(cv2.cvtColor(night_srgb, cv2.COLOR_RGB2BGR), alpha, radius=16)
+    Image.fromarray(cv2.cvtColor(night_bgr, cv2.COLOR_BGR2RGB), "RGB").save(OUT_DIR / "L1_night.jpg", "JPEG", quality=90)
+    print("[Fixed Local L1 Night] L1_night.jpg (0 API calls)")
+
+    # 3. 更新 scene_config.json：降低 L1 霧氣與夜間曝光避免發灰、遞增 asset_version
+    cfg_path = SCENE_DIR / "scene_config.json"
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg["asset_version"] = int(cfg.get("asset_version", 1)) + 1
+    for layer in cfg.get("layers", []):
+        if layer.get("id") == "L1":
+            layer["fog"] = 0.10
+            layer["night_exposure"] = 0.15
+    cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[Updated Config] asset_version={cfg['asset_version']}, L1 fog=0.10, night_exposure=0.15")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stage", required=True, choices=["base", "outpaint", "split", "relight", "normals", "package", "qa"])
+    parser.add_argument(
+        "--stage",
+        required=True,
+        choices=["base", "outpaint", "split", "relight", "normals", "package", "qa", "fix_night"],
+    )
     args = parser.parse_args()
 
     if args.stage == "package":
@@ -727,6 +804,8 @@ def main() -> None:
         stage_relight(api_key)
     elif args.stage == "normals":
         stage_normals(api_key)
+    elif args.stage == "fix_night":
+        stage_fix_night(api_key)
 
 
 if __name__ == "__main__":
