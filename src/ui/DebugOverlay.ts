@@ -48,7 +48,7 @@ export class DebugOverlay {
     const isLiveTime = initTimeOverride === null;
     this.container.innerHTML = `
       <div class="hud-header">
-        <span class="hud-title">Spatial Window · v6</span>
+        <span class="hud-title">Spatial Window · v7</span>
         <div class="hud-header-actions">
           <span class="hud-badge" data-role="fps">60 FPS</span>
           <button class="hud-btn" data-action="fullscreen">全螢幕</button>
