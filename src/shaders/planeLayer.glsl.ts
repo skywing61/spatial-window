@@ -65,7 +65,10 @@ export const planeLayerFragmentShader = /* glsl */ `
   uniform vec3 uDayTint;
   uniform vec3 uNightTint;
   uniform float uGoldenFactor;     // 0..1 晨昏權重
+  uniform float uMorningFactor;    // 0..1 清晨日出權重
   uniform float uNightFactor;      // 0..1 深夜權重
+  uniform float uNightExposure;    // 各層夜間基準曝光（例如 L4=0.18, L5=0.32）
+  uniform float uNightRimScale;    // 各層夜間月光側緣高光倍率
   uniform vec3 uSunDir;
   uniform vec3 uSunColor;
   uniform float uSunStrength;
@@ -100,20 +103,22 @@ export const planeLayerFragmentShader = /* glsl */ `
     vec3 lin = dayLin;
 
     // 2. 多時段 AI 真實重打光無縫插值（Day ↔ Golden ↔ Night）
-    if (uHasGoldenMap && uGoldenFactor > 0.001) {
+    // 清晨日出混合 72% Golden，保有清新金黃而非過重晚霞橘紅
+    float goldenWeight = clamp(uGoldenFactor * mix(1.0, 0.72, clamp(uMorningFactor, 0.0, 1.0)), 0.0, 1.0);
+    if (uHasGoldenMap && goldenWeight > 0.001) {
       vec3 goldenLin = swSrgbToLinear(texture2D(uGoldenMap, vUv).rgb);
-      lin = mix(lin, goldenLin, clamp(uGoldenFactor, 0.0, 1.0));
-    } else if (uGoldenFactor > 0.001) {
-      lin *= mix(vec3(1.0), uDayTint, uGoldenFactor);
+      lin = mix(lin, goldenLin, goldenWeight);
+    } else if (goldenWeight > 0.001) {
+      lin *= mix(vec3(1.0), uDayTint, goldenWeight);
     }
 
     if (uHasNightMap && uNightFactor > 0.001) {
       vec3 nightLin = swSrgbToLinear(texture2D(uNightMap, vUv).rgb);
-      // Purkinje 月夜校準：壓低深夜曝光與草木飽和度，保留清冷銀藍月光與雲海微光
+      // Purkinje 月夜校準：壓低深夜曝光與草木飽和度，保留清冷銀藍月光層次
       float nluma = dot(nightLin, vec3(0.2126, 0.7152, 0.0722));
       nightLin = mix(vec3(nluma), nightLin, 0.52);
-      // 遠山 (L1) 在深夜沉入更深邃的夜色輪廓（不泛白），前景保留微弱月光層次
-      float nightExposure = mix(0.22, 0.16, smoothstep(0.05, 0.18, uFogAmount));
+      float fallbackExp = mix(0.22, 0.16, smoothstep(0.05, 0.18, uFogAmount));
+      float nightExposure = uNightExposure > 0.0 ? uNightExposure : fallbackExp;
       nightLin *= vec3(0.76, 0.88, 1.15) * nightExposure;
       lin = mix(lin, nightLin, clamp(uNightFactor, 0.0, 1.0));
     } else if (uNightFactor > 0.001) {
@@ -132,18 +137,19 @@ export const planeLayerFragmentShader = /* glsl */ `
       float rim = pow(sideAlign, 1.4) * smoothstep(0.06, 0.45, curvature);
 
       vec3 sunLin = swSrgbToLinear(uSunColor);
-      float effectiveStrength = uSunStrength * mix(1.0, 0.95, uNightFactor);
+      float effectiveStrength = uSunStrength * mix(1.0, 0.92, uNightFactor);
       float relief = mix(0.46, 1.64, ndotl);
       vec3 shadowTint = mix(vec3(0.68, 0.78, 0.94), vec3(0.54, 0.65, 0.92), uNightFactor);
       // 保留適度白平衡避免跟 Golden 貼圖雙重相乘後色偏爆紅，呈現自然亮金色受光
-      vec3 dayLit = mix(vec3(1.0), sunLin, 0.68) * 1.42;
-      vec3 litTint = mix(dayLit, vec3(0.95, 1.15, 1.55), uNightFactor);
+      vec3 dayLit = mix(vec3(1.0), sunLin, 0.55) * 1.38;
+      vec3 litTint = mix(dayLit, vec3(0.92, 1.10, 1.48), uNightFactor);
       vec3 shadeTint = mix(shadowTint, litTint, ndotl);
-      lin *= mix(vec3(1.0), shadeTint * relief, clamp(effectiveStrength * 0.85, 0.0, 1.0));
+      lin *= mix(vec3(1.0), shadeTint * relief, clamp(effectiveStrength * 0.78, 0.0, 1.0));
 
-      vec3 rimCol = mix(mix(vec3(1.0), sunLin, 0.75) * 0.72, vec3(0.50, 0.68, 1.08), uNightFactor);
-      vec3 rimBase = lin + vec3(0.012) * mix(1.6, 0.55, uNightFactor);
-      lin += rimBase * rimCol * rim * effectiveStrength * 1.28;
+      float rimScale = mix(1.0, uNightRimScale, uNightFactor);
+      vec3 rimCol = mix(mix(vec3(1.0), sunLin, 0.62) * 0.70, vec3(0.48, 0.65, 1.05), uNightFactor);
+      vec3 rimBase = lin + vec3(0.010) * mix(1.5, 0.55, uNightFactor);
+      lin += rimBase * rimCol * rim * effectiveStrength * rimScale;
     }
 
     // 4. 遠景層垂直梯度空氣透視融合（雲海處輕微、越靠近遠山山脊頂部與邊緣越自然融入地平線天色）

@@ -313,7 +313,10 @@ export class SpatialWindowPlayer {
         uDayTint: { value: new THREE.Color(1, 1, 1) },
         uNightTint: { value: new THREE.Color(0.08, 0.11, 0.19) },
         uGoldenFactor: { value: 0 },
+        uMorningFactor: { value: 0 },
         uNightFactor: { value: 0 },
+        uNightExposure: { value: cfg.id === 'L5' ? 0.32 : cfg.id === 'L4' ? 0.18 : cfg.id === 'L3' ? 0.19 : 0.0 },
+        uNightRimScale: { value: cfg.id === 'L5' ? 1.18 : cfg.id === 'L4' ? 0.78 : 0.85 },
         uSunDir: { value: new THREE.Vector3(0.3, 0.7, 0.6).normalize() },
         uSunColor: { value: new THREE.Color('#fff5e0') },
         uSunStrength: { value: this.lightStrength },
@@ -579,6 +582,7 @@ export class SpatialWindowPlayer {
     for (const layer of this.layers) {
       const u = layer.material.uniforms;
       if (u.uGoldenFactor) u.uGoldenFactor.value = env.goldenFactor;
+      if (u.uMorningFactor) u.uMorningFactor.value = env.morningFactor;
       if (u.uNightFactor) u.uNightFactor.value = env.nightFactor;
       if (u.uDayTint) u.uDayTint.value.copy(env.dayTint);
       if (u.uNightTint) u.uNightTint.value.copy(env.nightTint);

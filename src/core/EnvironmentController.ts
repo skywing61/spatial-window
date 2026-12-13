@@ -26,6 +26,7 @@ export interface EnvironmentFrameState {
   sunGlowStrength: number;
   nightFactor: number; // 0..1
   goldenFactor: number; // 0..1 晨昏霞光權重
+  morningFactor: number; // 0..1 清晨日出專用權重（區分清晨金黃 vs 黃昏暖橘）
   /** 白天調色（線性倍率）：正午為白色，晨昏略暖 */
   dayTint: THREE.Color;
   /** 夜間壓暗倍率（線性） */
@@ -110,6 +111,7 @@ export class EnvironmentController {
       sunGlowStrength: 0.25,
       nightFactor: 0.0,
       goldenFactor: 0.0,
+      morningFactor: 0.0,
       dayTint: new THREE.Color(1, 1, 1),
       nightTint: new THREE.Color().setRGB(0.07, 0.09, 0.15),
       timeSourceLabel: 'viewer_clock',
@@ -409,11 +411,11 @@ export class EnvironmentController {
       .lerp(new THREE.Color('#ffdc7d'), morningFactor)
       .lerp(new THREE.Color('#ff984f'), eveningFactor);
 
-    // 保留充足 G 通道避免與 Golden 貼圖相乘後變血紅：日出為明亮香檳金黃，夕陽為溫潤蜜橘金
+    // 保留充足 G 通道避免與 Golden 貼圖相乘後變紅：日出為清亮純金黃，夕陽為溫潤蜜橘金
     this.state.sunColor
       .set('#fff8ea')
-      .lerp(new THREE.Color('#ffe89c'), morningFactor * 0.92)
-      .lerp(new THREE.Color('#ffc478'), eveningFactor * 0.88)
+      .lerp(new THREE.Color('#ffed9e'), morningFactor * 0.94)
+      .lerp(new THREE.Color('#ffcb80'), eveningFactor * 0.88)
       .lerp(new THREE.Color('#4d6896'), nightFactor * 0.85);
 
     this.state.ambientColor
@@ -426,6 +428,7 @@ export class EnvironmentController {
     // 照片調色：正午原色，晨昏略暖，夜間壓暗（線性倍率）
     this.state.dayTint.setRGB(1, 1, 1).lerp(new THREE.Color().setRGB(1.0, 0.8, 0.62), goldenFactor * 0.45);
     this.state.goldenFactor = goldenFactor;
+    this.state.morningFactor = morningFactor;
 
     // 天氣連動
     const w = this.getEffectiveWeather();
