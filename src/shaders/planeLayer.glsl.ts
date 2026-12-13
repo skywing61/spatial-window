@@ -137,19 +137,20 @@ export const planeLayerFragmentShader = /* glsl */ `
       float rim = pow(sideAlign, 1.4) * smoothstep(0.06, 0.45, curvature);
 
       vec3 sunLin = swSrgbToLinear(uSunColor);
-      float effectiveStrength = uSunStrength * mix(1.0, 0.92, uNightFactor);
+      float effectiveStrength = uSunStrength * mix(1.0, 0.96, uNightFactor);
       float midSoft = smoothstep(0.01, 0.05, uFogAmount);
-      float relief = mix(mix(0.46, 0.56, midSoft), mix(1.64, 1.48, midSoft), ndotl);
-      vec3 shadowTint = mix(vec3(0.68, 0.78, 0.94), vec3(0.54, 0.65, 0.92), uNightFactor);
+      // 前景（L3/L4/L5, midSoft=0）拉大受光面與背光面動態反差，讓太陽／月亮掃過時立體光影更鮮明
+      float relief = mix(mix(0.32, 0.56, midSoft), mix(1.92, 1.48, midSoft), ndotl);
+      vec3 shadowTint = mix(vec3(0.62, 0.74, 0.92), vec3(0.48, 0.60, 0.88), uNightFactor);
       // 保留適度白平衡避免跟 Golden 貼圖雙重相乘後色偏爆紅，呈現自然亮金色受光
-      vec3 dayLit = mix(vec3(1.0), sunLin, 0.55) * 1.38;
-      vec3 litTint = mix(dayLit, vec3(0.92, 1.10, 1.48), uNightFactor);
+      vec3 dayLit = mix(vec3(1.0), sunLin, 0.56) * mix(1.50, 1.36, midSoft);
+      vec3 litTint = mix(dayLit, vec3(1.08, 1.26, 1.72), uNightFactor);
       vec3 shadeTint = mix(shadowTint, litTint, ndotl);
-      lin *= mix(vec3(1.0), shadeTint * relief, clamp(effectiveStrength * mix(0.78, 0.68, midSoft), 0.0, 1.0));
+      lin *= mix(vec3(1.0), shadeTint * relief, clamp(effectiveStrength * mix(0.92, 0.68, midSoft), 0.0, 1.0));
 
       float rimScale = mix(1.0 - midSoft * 0.82, uNightRimScale, uNightFactor);
-      vec3 rimCol = mix(mix(vec3(1.0), sunLin, 0.62) * 0.70, vec3(0.48, 0.65, 1.05), uNightFactor);
-      vec3 rimBase = lin + vec3(0.010) * mix(1.5, 0.55, uNightFactor);
+      vec3 rimCol = mix(mix(vec3(1.0), sunLin, 0.62) * 0.92, vec3(0.64, 0.82, 1.28), uNightFactor);
+      vec3 rimBase = lin + vec3(0.012) * mix(1.6, 0.65, uNightFactor);
       lin += rimBase * rimCol * rim * effectiveStrength * rimScale;
     }
 

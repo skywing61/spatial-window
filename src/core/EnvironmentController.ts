@@ -393,12 +393,12 @@ export class EnvironmentController {
     const dayZenith = new THREE.Color('#4b84c4');
     const dawnZenith = new THREE.Color('#4674ad');
     const duskZenith = new THREE.Color('#324878');
-    const nightZenith = new THREE.Color('#050b18');
+    const nightZenith = new THREE.Color('#030711');
 
     const dayHorizon = new THREE.Color('#dfeaf2');
     const dawnHorizon = new THREE.Color('#ffe0a3');
     const duskHorizon = new THREE.Color('#f2a46f');
-    const nightHorizon = new THREE.Color('#14233b');
+    const nightHorizon = new THREE.Color('#0d182b');
 
     this.state.zenithColor.lerpColors(dayZenith, nightZenith, nightFactor);
     this.state.zenithColor.lerp(dawnZenith, morningFactor * 0.72);

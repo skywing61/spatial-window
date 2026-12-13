@@ -338,19 +338,19 @@ export class SpatialWindowPlayer {
           value:
             cfg.night_exposure ??
             (cfg.id === 'L5'
-              ? 0.28
+              ? 0.20
               : cfg.id === 'L4'
-                ? 0.21
+                ? 0.155
                 : cfg.id === 'L3'
-                  ? 0.19
+                  ? 0.14
                   : cfg.id === 'L2'
-                    ? 0.135
-                    : 0.16),
+                    ? 0.095
+                    : 0.115),
         },
         uNightRimScale: {
           value:
             cfg.night_rim_scale ??
-            (cfg.id === 'L5' ? 1.12 : cfg.id === 'L4' ? 0.90 : cfg.id === 'L3' ? 0.85 : 0.22),
+            (cfg.id === 'L5' ? 1.35 : cfg.id === 'L4' ? 1.15 : cfg.id === 'L3' ? 1.05 : 0.22),
         },
         uSunDir: { value: new THREE.Vector3(0.3, 0.7, 0.6).normalize() },
         uSunColor: { value: new THREE.Color('#fff5e0') },
