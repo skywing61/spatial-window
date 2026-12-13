@@ -469,9 +469,10 @@ export class SpatialWindowPlayer {
           tex.colorSpace = THREE.NoColorSpace; // shader 內手動解 sRGB
           tex.premultiplyAlpha = colorWithAlpha;
           tex.magFilter = THREE.LinearFilter;
-          tex.generateMipmaps = colorWithAlpha;
-          tex.minFilter = colorWithAlpha ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
-          tex.anisotropy = colorWithAlpha ? Math.min(4, this.renderer.capabilities.getMaxAnisotropy()) : 1;
+          // 窗景平面幾乎正對相機，關閉 Mipmap 降階避免手機／小視窗下白天主圖比黃昏/月夜圖偏糊
+          tex.generateMipmaps = false;
+          tex.minFilter = THREE.LinearFilter;
+          tex.anisotropy = 1;
           tex.wrapS = THREE.ClampToEdgeWrapping;
           tex.wrapT = THREE.ClampToEdgeWrapping;
           resolve(tex);
