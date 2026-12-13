@@ -74,6 +74,25 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
         return v;
       }
 
+      // 單層真實圓形星野（每格隨機偏移＋徑向光暈衰減，絕無方塊像素感）
+      vec3 starLayer(vec2 uv, vec2 scale, float threshold, float sizePow, float timeOffset) {
+        vec2 st = uv * scale;
+        vec2 id = floor(st);
+        vec2 f = fract(st) - 0.5;
+        float rnd = hash21(id + timeOffset);
+        if (rnd < threshold) return vec3(0.0);
+        // 隨機微偏移，避免星點排成規則網格
+        vec2 jitter = (vec2(hash21(id + 17.1), hash21(id + 53.7)) - 0.5) * 0.62;
+        vec2 d = f - jitter;
+        float dist2 = dot(d, d);
+        float core = exp(-dist2 * sizePow);
+        float halo = exp(-dist2 * (sizePow * 0.14)) * 0.22;
+        float twinkle = 0.72 + 0.28 * sin(uTime * (1.2 + fract(rnd * 19.3) * 3.2) + rnd * 62.8);
+        float mag = smoothstep(threshold, 1.0, rnd);
+        vec3 tint = mix(vec3(0.76, 0.88, 1.0), vec3(1.0, 0.93, 0.80), fract(rnd * 91.7));
+        return tint * (core + halo) * mag * twinkle;
+      }
+
       void main() {
         float h = clamp(vUv.y, 0.0, 1.0);
 
@@ -107,25 +126,19 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
         cloudCol += uGlowColor * exp(-sunDist * 3.0) * (0.22 + uGoldenFactor * 0.40) * (1.0 - uNightFactor);
         col = mix(col, cloudCol, cloudDensity * (0.28 + uCloudCover * 0.22));
 
-        // 4. 深夜雙層星空 + 淡銀河光帶
+        // 4. 深夜雙層真實圓形星空 + 淡銀河光帶
         float starVis = smoothstep(0.38, 0.88, uNightFactor) * (1.0 - cloudDensity * 0.75);
-        if (starVis > 0.01 && h > 0.42) {
-          float mwDist = abs((vUv.y - 0.65) - (vUv.x - 0.5) * 0.45);
-          float mw = exp(-mwDist * 7.5) * (0.4 + 0.6 * vnoise(vUv * 18.0)) * starVis * 0.07;
-          col += vec3(0.35, 0.48, 0.72) * mw;
+        if (starVis > 0.01 && h > 0.40) {
+          float horizonFade = smoothstep(0.42, 0.62, h);
+          // 柔和銀河斜帶
+          float mwDist = abs((vUv.y - 0.68) - (vUv.x - 0.5) * 0.42);
+          float mw = exp(-mwDist * 6.8) * (0.45 + 0.55 * vnoise(vUv * 16.0)) * starVis * horizonFade * 0.065;
+          col += vec3(0.32, 0.46, 0.72) * mw;
 
-          vec2 grid1 = floor(vUv * vec2(320.0, 180.0));
-          float r1 = hash21(grid1);
-          float tw1 = 0.68 + 0.32 * sin(uTime * (1.4 + r1 * 3.6) + r1 * 41.0);
-          float star1 = smoothstep(0.9945, 0.9992, r1) * starVis * tw1 * 0.85;
-
-          vec2 grid2 = floor(vUv * vec2(150.0, 85.0) + 19.3);
-          float r2 = hash21(grid2);
-          float tw2 = 0.78 + 0.22 * sin(uTime * (0.9 + r2 * 2.5) + r2 * 17.0);
-          float star2 = smoothstep(0.9968, 0.9996, r2) * starVis * tw2 * 1.15;
-          vec3 starTint = mix(vec3(0.80, 0.90, 1.0), vec3(1.0, 0.94, 0.82), fract(r2 * 73.1));
-
-          col += vec3(0.85, 0.92, 1.0) * star1 + starTint * star2;
+          // 微星層（細密針尖星點）與亮星層（略帶柔和光暈）
+          vec3 fineStars = starLayer(vUv, vec2(170.0, 96.0), 0.945, 95.0, 3.1) * 0.72;
+          vec3 brightStars = starLayer(vUv, vec2(78.0, 44.0), 0.968, 115.0, 29.7) * 1.15;
+          col += (fineStars + brightStars) * starVis * horizonFade;
         }
 
         gl_FragColor = vec4(swLinearToSrgb(col), 1.0);

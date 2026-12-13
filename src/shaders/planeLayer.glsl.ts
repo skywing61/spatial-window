@@ -109,6 +109,12 @@ export const planeLayerFragmentShader = /* glsl */ `
 
     if (uHasNightMap && uNightFactor > 0.001) {
       vec3 nightLin = swSrgbToLinear(texture2D(uNightMap, vUv).rgb);
+      // Purkinje 月夜校準：壓低深夜曝光與草木飽和度，保留清冷銀藍月光與雲海微光
+      float nluma = dot(nightLin, vec3(0.2126, 0.7152, 0.0722));
+      nightLin = mix(vec3(nluma), nightLin, 0.52);
+      // 遠山雲海 (uFogAmount > 0.1) 保留微弱月光泛銀，前景森林沉入更深邃夜色
+      float nightExposure = mix(0.24, 0.40, smoothstep(0.05, 0.18, uFogAmount));
+      nightLin *= vec3(0.78, 0.90, 1.16) * nightExposure;
       lin = mix(lin, nightLin, clamp(uNightFactor, 0.0, 1.0));
     } else if (uNightFactor > 0.001) {
       lin = swTimeGrade(lin, vec3(1.0), uNightTint, uNightFactor);
