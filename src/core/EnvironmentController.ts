@@ -342,18 +342,20 @@ export class EnvironmentController {
     const goldenFactor =
       THREE.MathUtils.smoothstep(altDeg, -8, 1) * (1.0 - THREE.MathUtils.smoothstep(altDeg, 7, 20));
 
-    // 太陽平滑拋物弧線軌跡（以正午 12:00 位於中央偏左 x=0.42 最高點，06:00~18:00 東升西落）
-    const dayPhase = THREE.MathUtils.clamp((localHour - 12.0) / 6.0, -1.25, 1.25);
-    const sunArc = Math.max(0, Math.cos(THREE.MathUtils.clamp(dayPhase, -1, 1) * Math.PI * 0.5));
+    // 太陽平滑拋物弧線軌跡（正午 12:00 位於中央偏左 x=0.42 最高點；超過 06:00/18:00 自然沉入地平線下，絕不水平滑行）
+    const dayPhase = THREE.MathUtils.clamp((localHour - 12.0) / 6.0, -1.35, 1.35);
+    const sunArc = Math.cos(dayPhase * Math.PI * 0.5);
+    const sunArcPos = Math.max(0, sunArc);
     this.state.sunScreenPos.set(
       0.42 + dayPhase * 0.22,
       0.50 + sunArc * 0.34,
     );
 
-    // 月亮平滑拋物弧線軌跡（以午夜 00:00 位於中央偏左 x=0.42 最高點，18:00~06:00 東升西落）
+    // 月亮平滑拋物弧線軌跡（午夜 00:00 位於中央偏左 x=0.42 最高點；超過 18:00/06:00 自然沉入地平線下，絕不水平滑行）
     const nightHour = localHour >= 12 ? localHour - 24 : localHour; // -12..+12，午夜 00:00 = 0
-    const nightPhase = THREE.MathUtils.clamp(nightHour / 6.0, -1.25, 1.25);
-    const moonArc = Math.max(0, Math.cos(THREE.MathUtils.clamp(nightPhase, -1, 1) * Math.PI * 0.5));
+    const nightPhase = THREE.MathUtils.clamp(nightHour / 6.0, -1.35, 1.35);
+    const moonArc = Math.cos(nightPhase * Math.PI * 0.5);
+    const moonArcPos = Math.max(0, moonArc);
     this.state.moonScreenPos.set(
       0.42 + nightPhase * 0.22,
       0.50 + moonArc * 0.32,
@@ -361,12 +363,12 @@ export class EnvironmentController {
 
     // 目前主光源追蹤（白天跟隨太陽、夜晚跟隨月亮），直接驅動螢幕法線側光與場景受光掃描
     const dayLx = Math.sin(THREE.MathUtils.clamp(dayPhase, -1, 1) * 1.25);
-    const dayLy = 0.14 + sunArc * 0.54;
-    const dayLz = 0.14 + sunArc * 0.16;
+    const dayLy = 0.14 + sunArcPos * 0.54;
+    const dayLz = 0.14 + sunArcPos * 0.16;
 
     const nightLx = Math.sin(THREE.MathUtils.clamp(nightPhase, -1, 1) * 1.25);
-    const nightLy = 0.16 + moonArc * 0.52;
-    const nightLz = 0.16 + moonArc * 0.18;
+    const nightLy = 0.16 + moonArcPos * 0.52;
+    const nightLz = 0.16 + moonArcPos * 0.18;
 
     this.state.sunDir
       .set(

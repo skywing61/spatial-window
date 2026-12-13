@@ -97,7 +97,7 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
         // 2. 太陽本體（真實 0.5° 視角小日輪 r≈0.0085）＋ 緊緻日冕 ＋ 柔和 Mie 霞光
         vec2 aspectDelta = (vUv - uSunScreenPos) * vec2(1.777, 1.0);
         float sunDist = length(aspectDelta);
-        float sunVis = (1.0 - smoothstep(0.65, 0.96, uNightFactor)) * smoothstep(0.49, 0.56, uSunScreenPos.y);
+        float sunVis = (1.0 - smoothstep(0.65, 0.96, uNightFactor)) * smoothstep(0.515, 0.585, uSunScreenPos.y);
         float wideGlow = exp(-sunDist * 2.6) * uSunGlowStrength * 0.56;
         float tightGlow = exp(-sunDist * 11.0) * uSunGlowStrength * 0.34;
         float corona = exp(-sunDist * 34.0) * (0.48 + uGoldenFactor * 0.42) * sunVis;
@@ -131,7 +131,7 @@ export function createSkyBackdropMesh(width: number, height: number, zPos: numbe
           float moonDisc = smoothstep(0.0110, 0.0078, moonDist);
           float moonHaloTight = exp(-moonDist * 26.0) * 0.24;
           float moonHaloWide = exp(-moonDist * 6.0) * 0.075;
-          float moonVis = smoothstep(0.45, 0.90, uNightFactor) * smoothstep(0.49, 0.56, uMoonScreenPos.y);
+          float moonVis = smoothstep(0.45, 0.90, uNightFactor) * smoothstep(0.515, 0.585, uMoonScreenPos.y);
           col += vec3(0.90, 0.94, 1.0) * moonDisc * 1.02 * moonVis;
           col += vec3(0.48, 0.64, 0.92) * (moonHaloTight + moonHaloWide) * moonVis;
         }
