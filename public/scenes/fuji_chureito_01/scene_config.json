@@ -1,6 +1,6 @@
 {
   "scene_id": "fuji_chureito_01",
-  "asset_version": 26,
+  "asset_version": 27,
   "overscan_ratio": 1.22,
   "content_zoom": 1.0,
   "screen_physical_size_m": [
@@ -83,7 +83,6 @@
       "src_golden": "layers/L4_golden.jpg",
       "src_night": "layers/L4_night.jpg",
       "normal_map": "layers/L4_normal.webp",
-      "wind_map": "layers/L4_wind.png",
       "z_base": -0.55,
       "render_order": 26,
       "fog": 0.0,
@@ -92,7 +91,7 @@
         "wind_gust": 0.005,
         "phase": 0.2,
         "wind_branches": [
-          {"pivot": [0.31, 0.6], "dir_deg": 185, "spread_deg": 72, "radius": 0.7, "amp_deg": 1.0, "tilt_deg": 2, "droop": 0.5, "phase": 0.0},
+          {"pivot": [0.31, 0.6], "dir_deg": 158, "spread_deg": 58, "radius": 0.7, "amp_deg": 1.0, "tilt_deg": 2, "droop": 0.5, "phase": 0.0},
           {"pivot": [0.36, 0.66], "dir_deg": 40, "spread_deg": 60, "radius": 0.7, "amp_deg": 1.0, "tilt_deg": 2, "droop": 0.5, "phase": 1.3}
         ]
       },
@@ -105,7 +104,6 @@
       "src_golden": "layers/L5_golden.jpg",
       "src_night": "layers/L5_night.jpg",
       "normal_map": "layers/L5_normal.webp",
-      "wind_map": "layers/L5_wind.png",
       "z_base": -0.18,
       "render_order": 30,
       "fog": 0.0,
@@ -114,7 +112,7 @@
         "wind_gust": 0.0085,
         "phase": 1.1,
         "wind_branches": [
-          {"pivot": [-0.02, 0.07], "dir_deg": 15, "spread_deg": 70, "radius": 1.0, "amp_deg": 0.29, "tilt_deg": 0.6, "droop": 0.15, "phase": 0.0, "freq": 1.12}
+          {"pivot": [-0.02, 0.07], "dir_deg": 15, "spread_deg": 70, "radius": 1.0, "amp_deg": 0.45, "tilt_deg": 0.9, "droop": 0.15, "phase": 0.0, "freq": 1.12}
         ]
       },
       "visible": true
