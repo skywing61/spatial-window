@@ -1,5 +1,6 @@
 import type { SpatialWindowPlayer } from '../core/SpatialWindowPlayer';
 import { SettingsStore } from '../core/SettingsStore';
+import type { SceneLoaderOverlay } from './SceneLoaderOverlay';
 
 /**
  * 精簡 Debug 面板：
@@ -11,6 +12,7 @@ import { SettingsStore } from '../core/SettingsStore';
 export class DebugOverlay {
   private readonly container: HTMLElement;
   private readonly player: SpatialWindowPlayer;
+  private readonly loader?: SceneLoaderOverlay;
   private timerId = 0;
 
   private fpsBadge!: HTMLElement;
@@ -30,9 +32,10 @@ export class DebugOverlay {
   private previewVisible = false;
   private readonly onFullscreenSyncBound: () => void;
 
-  constructor(container: HTMLElement, player: SpatialWindowPlayer) {
+  constructor(container: HTMLElement, player: SpatialWindowPlayer, loader?: SceneLoaderOverlay) {
     this.container = container;
     this.player = player;
+    this.loader = loader;
     this.onFullscreenSyncBound = this.syncFullscreenVisibility.bind(this);
     this.renderMarkup();
     this.bindEvents();
@@ -49,7 +52,7 @@ export class DebugOverlay {
     const isLiveTime = initTimeOverride === null;
     this.container.innerHTML = `
       <div class="hud-header">
-        <span class="hud-title">Spatial · v23</span>
+        <span class="hud-title">Spatial · v24</span>
         <div class="hud-header-actions">
           <span class="hud-badge" data-role="fps">60 FPS</span>
           <button class="hud-btn" data-action="fullscreen">全螢幕</button>
@@ -315,21 +318,28 @@ export class DebugOverlay {
         btn.textContent = item.name;
         btn.dataset.scene = item.id;
         btn.addEventListener('click', async () => {
-          await this.player.loadScene(`./scenes/${item.id}/scene_config.json`);
-          SettingsStore.setGlobal('lastSceneId', item.id);
-          // 切場景時保留所有跨場景全域偏好（追蹤距離、對時、畫面外擴）
-          const g = SettingsStore.load();
-          if (typeof g.dynamicZEnabled === 'boolean') this.player.setDynamicZEnabled(g.dynamicZEnabled);
-          if (g.timeOverrideHour !== undefined) this.player.setTimeOverrideHour(g.timeOverrideHour);
-          if (typeof g.overscanRatio === 'number') this.player.setOverscanRatio(g.overscanRatio);
+          this.loader?.show(item.id, item.name);
+          try {
+            await this.player.loadScene(`./scenes/${item.id}/scene_config.json`, (pct, detail) => {
+              this.loader?.setProgress(pct, detail);
+            });
+            SettingsStore.setGlobal('lastSceneId', item.id);
+            // 切場景時保留所有跨場景全域偏好（追蹤距離、對時、畫面外擴）
+            const g = SettingsStore.load();
+            if (typeof g.dynamicZEnabled === 'boolean') this.player.setDynamicZEnabled(g.dynamicZEnabled);
+            if (g.timeOverrideHour !== undefined) this.player.setTimeOverrideHour(g.timeOverrideHour);
+            if (typeof g.overscanRatio === 'number') this.player.setOverscanRatio(g.overscanRatio);
 
-          const nextOverscan = this.player.getOverscanRatio();
-          this.overscanSlider.value = nextOverscan.toFixed(2);
-          this.overscanVal.textContent = `${nextOverscan.toFixed(2)}×`;
-          for (const b of Array.from(group.querySelectorAll('button'))) {
-            b.classList.toggle('active', b === btn);
+            const nextOverscan = this.player.getOverscanRatio();
+            this.overscanSlider.value = nextOverscan.toFixed(2);
+            this.overscanVal.textContent = `${nextOverscan.toFixed(2)}×`;
+            for (const b of Array.from(group.querySelectorAll('button'))) {
+              b.classList.toggle('active', b === btn);
+            }
+            this.refreshStats();
+          } finally {
+            this.loader?.hide();
           }
-          this.refreshStats();
         });
         group.appendChild(btn);
       }

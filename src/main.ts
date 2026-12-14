@@ -3,6 +3,7 @@ import { SpatialWindowPlayer } from './core/SpatialWindowPlayer';
 import { DebugOverlay } from './ui/DebugOverlay';
 import type { WeatherOverridePreset } from './core/EnvironmentController';
 import { SettingsStore } from './core/SettingsStore';
+import { SceneLoaderOverlay } from './ui/SceneLoaderOverlay';
 
 declare global {
   interface Window {
@@ -18,12 +19,15 @@ declare global {
 }
 
 async function bootstrap(): Promise<void> {
+  const appEl = document.getElementById('app');
+  const loaderEl = document.getElementById('scene-loader');
   const canvas = document.getElementById('spatial-canvas') as HTMLCanvasElement | null;
   const hudEl = document.getElementById('debug-hud');
-  if (!canvas || !hudEl) {
-    throw new Error('找不到畫布或 HUD 容器節點。');
+  if (!appEl || !loaderEl || !canvas || !hudEl) {
+    throw new Error('找不到畫布、預載層或 HUD 容器節點。');
   }
 
+  const loader = new SceneLoaderOverlay(appEl, loaderEl);
   const player = new SpatialWindowPlayer(canvas);
   const saved = SettingsStore.load();
   const params = new URLSearchParams(window.location.search);
@@ -37,7 +41,14 @@ async function bootstrap(): Promise<void> {
   };
 
   const initialSceneId = sceneFromUrl();
-  await player.loadScene(`./scenes/${initialSceneId}/scene_config.json`);
+  loader.show(initialSceneId);
+  try {
+    await player.loadScene(`./scenes/${initialSceneId}/scene_config.json`, (pct, detail) => {
+      loader.setProgress(pct, detail);
+    });
+  } finally {
+    // 若發生錯誤仍於下方 catch 顯示，順利則等調參與首次渲染後淡出
+  }
 
   // 套用跨場景全域記憶偏好（靈敏度、動態測距、對時模式、畫面外擴）
   if (typeof saved.sensitivity === 'number') {
@@ -53,7 +64,7 @@ async function bootstrap(): Promise<void> {
     player.setOverscanRatio(saved.overscanRatio);
   }
 
-  new DebugOverlay(hudEl, player);
+  new DebugOverlay(hudEl, player, loader);
   window.addEventListener('hashchange', () => {
     if (!params.get('scene')) window.location.reload();
   });
@@ -69,10 +80,13 @@ async function bootstrap(): Promise<void> {
   };
 
   player.start();
+  loader.hide();
 }
 
 bootstrap().catch((err) => {
   console.error('[SpatialWindow] 啟動失敗：', err);
+  document.getElementById('app')?.classList.remove('is-loading');
+  document.getElementById('scene-loader')?.classList.remove('active');
   const hud = document.getElementById('debug-hud');
   if (hud) {
     hud.innerHTML = `<div style="color:#ff8a8a;">啟動失敗：${String(err)}</div>`;

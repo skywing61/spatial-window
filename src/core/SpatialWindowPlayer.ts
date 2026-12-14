@@ -38,6 +38,8 @@ export interface LayerRuntime {
 
 export type DebugViewMode = 0 | 1 | 2 | 3;
 
+export type SceneLoadProgressCallback = (percent: number, detail: string) => void;
+
 export interface PlayerStats {
   fps: number;
   eye: { x: number; y: number; z: number };
@@ -158,11 +160,15 @@ export class SpatialWindowPlayer {
     window.addEventListener('blur', this.onWindowBlurBound);
   }
 
-  public async loadScene(sceneConfigUrl: string): Promise<void> {
+  public async loadScene(
+    sceneConfigUrl: string,
+    onProgress?: SceneLoadProgressCallback,
+  ): Promise<void> {
     // 支援本專案 scene_config.json、banana3 的 scene_config.json，以及 layers.json
     const loaded = await loadSceneManifest(sceneConfigUrl);
     this.config = loaded.config;
     this.sceneBaseUrl = loaded.baseUrl;
+    onProgress?.(6, '解析場景配置');
 
     this.clearSceneObjects();
 
@@ -180,9 +186,31 @@ export class SpatialWindowPlayer {
     );
     this.envController = new EnvironmentController(this.config.environment);
 
+    // 統計全部將載入之貼圖數量，即時回報真實百分比
+    const countLayerAssets = (l: SceneLayerConfig): number => {
+      let n = 1; // src
+      if (l.src_golden) n += 1;
+      if (l.src_night) n += 1;
+      if (l.normal_map) n += 1;
+      if (l.emissive_map) n += 1;
+      if (l.wind_map) n += 1;
+      if (l.depth_map) n += 1;
+      return n;
+    };
+    const totalAssets = Math.max(
+      this.config.layers.reduce((sum, l) => sum + countLayerAssets(l), 0),
+      1,
+    );
+    let loadedAssets = 0;
+    const onAssetDone = () => {
+      loadedAssets += 1;
+      const pct = Math.min(96, Math.round(6 + (loadedAssets / totalAssets) * 90));
+      onProgress?.(pct, `載入景深圖層 (${loadedAssets}/${totalAssets})`);
+    };
+
     // 2. 混合圖層（L1 / L2 / L3...）
     for (const layerCfg of this.config.layers) {
-      const runtime = await this.createLayer(layerCfg);
+      const runtime = await this.createLayer(layerCfg, onAssetDone);
       this.layers.push(runtime);
       this.scene.add(runtime.mesh);
     }
@@ -201,6 +229,7 @@ export class SpatialWindowPlayer {
 
     this.rebuildCoverage();
     this.syncEnvironmentToScene(this.envController.update());
+    onProgress?.(100, '場景就緒');
     void this.faceTracker.start();
   }
 
@@ -243,7 +272,10 @@ export class SpatialWindowPlayer {
    * 平面透明圖層：一張 RGBA PNG 放在自己的深度上，沒有深度網格。
    * 平面大小依深度反算，中心視角下各層與原圖完全對齊。
    */
-  private async createPlaneLayer(cfg: SceneLayerConfig): Promise<LayerRuntime> {
+  private async createPlaneLayer(
+    cfg: SceneLayerConfig,
+    onAssetDone?: () => void,
+  ): Promise<LayerRuntime> {
     const overscan = this.computeEffectiveOverscan(cfg);
     const size = this.offAxisCamera.computeLayerWorldSize(cfg.z_base, overscan);
     const m = cfg.motion ?? {};
@@ -271,10 +303,14 @@ export class SpatialWindowPlayer {
         return await this.loadImageTexture(this.resolveAsset(rel), false);
       } catch {
         return this.fallbackTexture;
+      } finally {
+        onAssetDone?.();
       }
     };
 
-    const mainTex = await this.loadImageTexture(this.resolveAsset(cfg.src), true);
+    const mainTex = await this.loadImageTexture(this.resolveAsset(cfg.src), true).finally(() =>
+      onAssetDone?.(),
+    );
     const [goldenTex, nightTex, normalTex, emissiveTex, windTex] = await Promise.all([
       loadOptional(cfg.src_golden),
       loadOptional(cfg.src_night),
@@ -410,9 +446,12 @@ export class SpatialWindowPlayer {
     };
   }
 
-  private async createLayer(cfg: SceneLayerConfig): Promise<LayerRuntime> {
+  private async createLayer(
+    cfg: SceneLayerConfig,
+    onAssetDone?: () => void,
+  ): Promise<LayerRuntime> {
     if (cfg.type === 'image_plane') {
-      return this.createPlaneLayer(cfg);
+      return this.createPlaneLayer(cfg, onAssetDone);
     }
     // L1 純天空雲海加大安全邊界（至少 1.6x），防止大角度抬頭或非 16:9 視窗露出頂部藍底
     const effectiveOverscan = this.computeEffectiveOverscan(cfg);
@@ -431,7 +470,9 @@ export class SpatialWindowPlayer {
       cfg.type === 'video_packed_2in1' ||
       cfg.type === 'video_packed_3in1'
     ) {
-      const loaded = await this.loadVideoTexture(this.resolveAsset(cfg.src));
+      const loaded = await this.loadVideoTexture(this.resolveAsset(cfg.src)).finally(() =>
+        onAssetDone?.(),
+      );
       video = loaded.video;
       videoTexture = loaded.texture;
       mainTex = videoTexture;
@@ -439,7 +480,9 @@ export class SpatialWindowPlayer {
         texelSize.set(1 / video.videoWidth, 1 / video.videoHeight);
       }
     } else {
-      mainTex = await this.loadImageTexture(this.resolveAsset(cfg.src), true);
+      mainTex = await this.loadImageTexture(this.resolveAsset(cfg.src), true).finally(() =>
+        onAssetDone?.(),
+      );
       const img = mainTex.image as HTMLImageElement | undefined;
       if (img && img.width > 0 && img.height > 0) {
         texelSize.set(1 / img.width, 1 / img.height);
@@ -447,13 +490,13 @@ export class SpatialWindowPlayer {
     }
 
     const depthTex = cfg.depth_map
-      ? await this.loadImageTexture(this.resolveAsset(cfg.depth_map))
+      ? await this.loadImageTexture(this.resolveAsset(cfg.depth_map)).finally(() => onAssetDone?.())
       : this.fallbackTexture;
     const normalTex = cfg.normal_map
-      ? await this.loadImageTexture(this.resolveAsset(cfg.normal_map))
+      ? await this.loadImageTexture(this.resolveAsset(cfg.normal_map)).finally(() => onAssetDone?.())
       : this.fallbackTexture;
     const emissiveTex = cfg.emissive_map
-      ? await this.loadImageTexture(this.resolveAsset(cfg.emissive_map))
+      ? await this.loadImageTexture(this.resolveAsset(cfg.emissive_map)).finally(() => onAssetDone?.())
       : this.fallbackTexture;
 
     const packMode = this.getPackModeInt(cfg.type);

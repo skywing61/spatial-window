@@ -7,9 +7,20 @@
     <script src="./lib/face_mesh.js"></script>
   </head>
   <body>
-    <div id="app">
+    <div id="app" class="is-loading">
       <canvas id="spatial-canvas"></canvas>
       <div id="debug-hud" class="hud"></div>
+      <div id="scene-loader" class="scene-loader active">
+        <div class="loader-bg" data-role="loader-bg"></div>
+        <div class="loader-vignette"></div>
+        <div class="loader-center">
+          <div class="loader-title" data-role="loader-title">載入場景中</div>
+          <div class="loader-bar-track">
+            <div class="loader-bar-fill" data-role="loader-bar"></div>
+          </div>
+          <div class="loader-status" data-role="loader-status">0%</div>
+        </div>
+      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
