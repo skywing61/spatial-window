@@ -1,6 +1,6 @@
 {
   "scene_id": "alishan_cypress_01",
-  "asset_version": 11,
+  "asset_version": 12,
   "overscan_ratio": 1.22,
   "content_zoom": 1.0,
   "screen_physical_size_m": [0.95, 0.53],
@@ -74,13 +74,11 @@
       "src_golden": "layers/L5_golden.jpg",
       "src_night": "layers/L5_night.jpg",
       "normal_map": "layers/L5_normal.webp",
+      "wind_map": "layers/L5_wind.png",
       "z_base": -0.18,
       "render_order": 30,
       "motion": {
-        "sway": 0.0035,
-        "rot_deg": 0.14,
-        "pivot": [0.5, 0.0],
-        "period_s": 7.5,
+        "wind_gust": 0.0095,
         "phase": 0.6
       }
     }

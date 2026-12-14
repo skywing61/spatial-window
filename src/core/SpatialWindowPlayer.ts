@@ -248,6 +248,7 @@ export class SpatialWindowPlayer {
     const size = this.offAxisCamera.computeLayerWorldSize(cfg.z_base, overscan);
     const m = cfg.motion ?? {};
     const sway = m.sway ?? 0;
+    const windGust = m.wind_gust ?? 0;
     const hasDepth = Boolean(cfg.depth_map);
     const depthScale = cfg.depth_scale ?? 0;
     const hasPerspRamp = cfg.perspective_far_z !== undefined && cfg.perspective_far_z < cfg.z_base - 0.01;
@@ -255,11 +256,13 @@ export class SpatialWindowPlayer {
       ? cfg.mesh_segments
       : hasDepth
         ? [96, 54]
-        : hasPerspRamp
-          ? [16, 28]
-          : sway !== 0
-            ? [24, 24]
-            : [1, 1];
+        : windGust > 0 || cfg.wind_map
+          ? [36, 24]
+          : hasPerspRamp
+            ? [16, 28]
+            : sway !== 0
+              ? [24, 24]
+              : [1, 1];
     const geom = new THREE.PlaneGeometry(size.width, size.height, segX, segY);
 
     const loadOptional = async (rel?: string) => {
@@ -272,12 +275,19 @@ export class SpatialWindowPlayer {
     };
 
     const mainTex = await this.loadImageTexture(this.resolveAsset(cfg.src), true);
-    const [goldenTex, nightTex, normalTex, emissiveTex] = await Promise.all([
+    const [goldenTex, nightTex, normalTex, emissiveTex, windTex] = await Promise.all([
       loadOptional(cfg.src_golden),
       loadOptional(cfg.src_night),
       loadOptional(cfg.normal_map),
       loadOptional(cfg.emissive_map),
+      loadOptional(cfg.wind_map),
     ]);
+    if (windTex !== this.fallbackTexture) {
+      windTex.generateMipmaps = false;
+      windTex.minFilter = THREE.LinearFilter;
+      windTex.magFilter = THREE.LinearFilter;
+      windTex.needsUpdate = true;
+    }
 
     // 圖片比例跟螢幕不同（例如 banana3 的直式 9:16）時置中裁切，不拉伸
     const img = mainTex.image as { width?: number; height?: number } | undefined;
@@ -341,6 +351,10 @@ export class SpatialWindowPlayer {
           ),
         },
         uDefaultEyeZ: { value: this.config.default_eye_pos_m[2] },
+        uWindGust: { value: windGust * size.width },
+        uWindSpeed: { value: 1.0 },
+        uWindMap: { value: windTex },
+        uHasWindMap: { value: windTex !== this.fallbackTexture },
         uDayTint: { value: new THREE.Color(1, 1, 1) },
         uNightTint: { value: new THREE.Color(0.08, 0.11, 0.19) },
         uGoldenFactor: { value: 0 },
@@ -644,6 +658,9 @@ export class SpatialWindowPlayer {
       }
       if (u.uFogColor) {
         u.uFogColor.value.copy(env.fogColor);
+      }
+      if (u.uWindSpeed) {
+        u.uWindSpeed.value = env.windPlaybackRate;
       }
     }
   }

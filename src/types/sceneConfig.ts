@@ -60,6 +60,8 @@ export interface LayerMotionConfig {
   phase?: number;
   /** 透明度呼吸（0..1） */
   alpha_pulse?: number;
+  /** 非週期陣風隨機擺動振幅（佔畫面寬比例，例：0.0095），取代機械單頻正弦波 */
+  wind_gust?: number;
 }
 
 export interface SceneLayerConfig {
@@ -75,6 +77,8 @@ export interface SceneLayerConfig {
   depth_map?: string;
   normal_map?: string;
   emissive_map?: string;
+  /** 選配：極輕量風動剛度與相位遮罩圖（256x144，R=彎折柔軟度 0..1，G=相位偏移 0..1） */
+  wind_map?: string;
   /** 圖層所在深度（公尺，玻璃後為負值） */
   z_base: number;
   mesh_segments?: [number, number];

@@ -22,6 +22,10 @@ export const planeLayerVertexShader = /* glsl */ `
   uniform float uPerspFarZ;   // 透視推遠目標 Z（小於 uBaseZ 時啟用 Ray-Locked Z-Ramp）
   uniform vec2 uPerspYRange;  // 透視推遠的 UV.y 區間 [start, end]
   uniform float uDefaultEyeZ; // 預設人眼 Z（公尺，例 0.68）
+  uniform float uWindGust;    // 非週期陣風振幅（公尺）
+  uniform float uWindSpeed;   // 風速倍率（連動天氣或預設 1.0）
+  uniform sampler2D uWindMap; // R=柔軟度(0剛體鎖死..1葉尖), G=相位偏移(0..1)
+  uniform bool uHasWindMap;
 
   varying vec2 vUv;
 
@@ -42,6 +46,39 @@ export const planeLayerVertexShader = /* glsl */ `
     if (abs(uSway) > 0.0) {
       float w = clamp(abs(d.y) / max(uPlaneHeight, 1e-3), 0.0, 1.0);
       p.x += uSway * pow(w, 1.5) * sin(ph + w * 1.2);
+    }
+
+    // 多頻非週期陣風包絡 + 空間行進波 + 高頻葉尖顫動（R 鎖死樹幹/窗緣根部，G 錯開不同枝叢相位）
+    if (abs(uWindGust) > 0.0) {
+      float flex = 1.0;
+      float phaseOff = uPhase;
+      if (uHasWindMap) {
+        vec2 wm = texture2D(uWindMap, vUv).rg;
+        flex = wm.r;
+        phaseOff += wm.g * 6.2831853;
+      } else {
+        float wDist = clamp(length(d) / max(uPlaneDiag * 0.5, 1e-3), 0.0, 1.0);
+        flex = pow(wDist, 1.5);
+      }
+
+      if (flex > 0.002) {
+        float t = uTime * max(uWindSpeed, 0.35);
+        // 互質無理數頻率疊加出不規則陣風強度（平靜 → 陣風起 → 漸弱回彈）
+        float gustRaw = 0.5 + 0.5 * sin(t * 0.37 + phaseOff * 0.45) * cos(t * 0.23 - 0.85);
+        float gustEnv = 0.26 + 0.96 * pow(clamp(gustRaw, 0.0, 1.0), 1.55);
+
+        // 主枝低頻非週期擺動（由左向右掃過的空間風波）
+        float travel = vUv.x * 3.1 - t * 0.62 + phaseOff;
+        float primaryX = sin(t * 0.89 + travel) * 0.62 + sin(t * 1.43 - travel * 0.7 + 1.3) * 0.38;
+        float primaryY = cos(t * 0.71 + travel * 0.85) * 0.42 + sin(t * 1.19 + phaseOff) * 0.22;
+
+        // 葉尖高頻細顫（陣風強時才明顯）
+        float flutter = sin(t * 4.7 + vUv.x * 19.0 + vUv.y * 13.0 + phaseOff * 2.0) * 0.16 * gustEnv;
+
+        float amp = uWindGust * flex * gustEnv;
+        p.x += (primaryX + flutter) * amp;
+        p.y += (primaryY * 0.48 + flutter * 0.35) * amp;
+      }
     }
 
     vec4 worldPos = modelMatrix * vec4(p, 1.0);

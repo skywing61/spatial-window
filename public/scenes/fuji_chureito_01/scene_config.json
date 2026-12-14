@@ -1,6 +1,6 @@
 {
   "scene_id": "fuji_chureito_01",
-  "asset_version": 24,
+  "asset_version": 25,
   "overscan_ratio": 1.22,
   "content_zoom": 1.0,
   "screen_physical_size_m": [
@@ -83,10 +83,15 @@
       "src_golden": "layers/L4_golden.jpg",
       "src_night": "layers/L4_night.jpg",
       "normal_map": "layers/L4_normal.webp",
+      "wind_map": "layers/L4_wind.png",
       "z_base": -0.55,
       "render_order": 26,
       "fog": 0.0,
       "night_exposure": 0.155,
+      "motion": {
+        "wind_gust": 0.0065,
+        "phase": 0.2
+      },
       "visible": true
     },
     {
@@ -96,17 +101,14 @@
       "src_golden": "layers/L5_golden.jpg",
       "src_night": "layers/L5_night.jpg",
       "normal_map": "layers/L5_normal.webp",
+      "wind_map": "layers/L5_wind.png",
       "z_base": -0.18,
       "render_order": 30,
       "fog": 0.0,
       "night_exposure": 0.2,
       "motion": {
-        "sway": 0.0035,
-        "pivot": [
-          0.2,
-          0.0
-        ],
-        "period_s": 9.0
+        "wind_gust": 0.0105,
+        "phase": 1.1
       },
       "visible": true
     }
