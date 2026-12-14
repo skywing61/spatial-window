@@ -62,6 +62,37 @@ export interface LayerMotionConfig {
   alpha_pulse?: number;
   /** 非週期陣風隨機擺動振幅（佔畫面寬比例，例：0.0095），取代機械單頻正弦波 */
   wind_gust?: number;
+  /** 風動時前後傾斜比例（Z 位移 = 上下位移 × 此值），產生輕微透視形變；預設 1.5，0 = 純上下（僅 wind_map 模式；wind_branches 改用各枝 tilt_deg） */
+  wind_tilt?: number;
+  /**
+   * 枝條鉸接風動（最多 4 根）：每根枝條繞其接在樹幹上的點剛體擺動，根部不動、越往外動越多。
+   * 設定後取代 wind_map 柔軟度模式。
+   */
+  wind_branches?: WindBranchConfig[];
+}
+
+export interface WindBranchConfig {
+  /** 枝條接在樹幹上的點，原圖 UV（0,0 左下；可超出 0..1 表示接點在圖外） */
+  pivot: [number, number];
+  /** 枝條自接點伸出的方向（度，0 = 向右，90 = 向上） */
+  dir_deg: number;
+  /** 以 dir_deg 為中心、會被帶動的扇形半角（度），預設 90；接點後方（樹幹）不動 */
+  spread_deg?: number;
+  /** 影響半徑（佔原圖寬比例），預設 1.0 */
+  radius?: number;
+  /** 擺角振幅（度），例：0.8 */
+  amp_deg: number;
+  /**
+   * 前後傾斜擺角振幅（度）：枝條繞接點轉出畫面，末端前後移動並依 cos 壓縮投影長度（透視壓縮）。
+   * 預設 amp_deg × 2。
+   */
+  tilt_deg?: number;
+  /** 0 = 繞接點轉動（橫伸枝條點頭），1 = 整叢上揚／下垂（樹冠、蕨葉），預設 0 */
+  droop?: number;
+  /** 擺動頻率倍率（例 0.8 = 較慢較沉的長枝），未指定時依枝條順序自動錯開 */
+  freq?: number;
+  /** 相位偏移（弧度），讓不同枝條不同步；也會延遲該枝的陣風抵達時間 */
+  phase?: number;
 }
 
 export interface SceneLayerConfig {

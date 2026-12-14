@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { SceneConfig, SceneLayerConfig } from '../types/sceneConfig';
+import type { SceneConfig, SceneLayerConfig, WindBranchConfig } from '../types/sceneConfig';
 import { OffAxisCamera } from './OffAxisCamera';
 import { EyeTrackerInput } from './EyeTrackerInput';
 import { WebcamFaceTracker, type FaceTrackState } from './WebcamFaceTracker';
@@ -288,7 +288,7 @@ export class SpatialWindowPlayer {
       ? cfg.mesh_segments
       : hasDepth
         ? [96, 54]
-        : windGust > 0 || cfg.wind_map
+        : windGust > 0 || cfg.wind_map || (m.wind_branches?.length ?? 0) > 0
           ? [36, 24]
           : hasPerspRamp
             ? [16, 28]
@@ -389,6 +389,8 @@ export class SpatialWindowPlayer {
         uDefaultEyeZ: { value: this.config.default_eye_pos_m[2] },
         uWindGust: { value: windGust * size.width },
         uWindSpeed: { value: 1.0 },
+        uWindTilt: { value: m.wind_tilt ?? 1.5 },
+        ...this.buildBranchUniforms(m.wind_branches, size, uvRect),
         uWindMap: { value: windTex },
         uHasWindMap: { value: windTex !== this.fallbackTexture },
         uDayTint: { value: new THREE.Color(1, 1, 1) },
@@ -706,6 +708,45 @@ export class SpatialWindowPlayer {
         u.uWindSpeed.value = env.windPlaybackRate;
       }
     }
+  }
+
+  private buildBranchUniforms(
+    branches: WindBranchConfig[] | undefined,
+    size: { width: number; height: number },
+    uvRect: THREE.Vector4,
+  ): Record<string, THREE.IUniform> {
+    // 設定值為「原圖」UV；平面與原圖比例不同時原圖被置中裁切（uvRect），需換算回平面本地座標
+    const imgW = size.width / uvRect.x;
+    const imgH = size.height / uvRect.y;
+    const list = (branches ?? []).slice(0, 4);
+    const geo = Array.from({ length: 4 }, () => new THREE.Vector4());
+    const prm = Array.from({ length: 4 }, () => new THREE.Vector4());
+    const radius = [0, 0, 0, 0];
+    const tilt = [0, 0, 0, 0];
+    // 未指定 freq 時給每根枝條不同的固有頻率倍率，避免整片同步
+    const autoFreq = [1.0, 0.81, 1.19, 0.9];
+    const freq = [1, 1, 1, 1];
+    list.forEach((b, i) => {
+      const dir = THREE.MathUtils.degToRad(b.dir_deg);
+      geo[i].set((b.pivot[0] - 0.5) * imgW, (b.pivot[1] - 0.5) * imgH, Math.cos(dir), Math.sin(dir));
+      prm[i].set(
+        THREE.MathUtils.degToRad(b.amp_deg),
+        Math.cos(THREE.MathUtils.degToRad(b.spread_deg ?? 90)),
+        THREE.MathUtils.clamp(b.droop ?? 0, 0, 1),
+        b.phase ?? 0,
+      );
+      radius[i] = (b.radius ?? 1.0) * imgW;
+      tilt[i] = THREE.MathUtils.degToRad(b.tilt_deg ?? b.amp_deg * 2);
+      freq[i] = b.freq ?? autoFreq[i];
+    });
+    return {
+      uBranchCount: { value: list.length },
+      uBranchGeo: { value: geo },
+      uBranchParam: { value: prm },
+      uBranchRadius: { value: radius },
+      uBranchTilt: { value: tilt },
+      uBranchFreq: { value: freq },
+    };
   }
 
   public setLightStrength(strength: number): void {

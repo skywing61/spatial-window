@@ -79,7 +79,11 @@
       "render_order": 30,
       "motion": {
         "wind_gust": 0.0085,
-        "phase": 0.6
+        "phase": 0.6,
+        "wind_branches": [
+          {"pivot": [0.914, 0.806], "dir_deg": 140, "spread_deg": 110, "radius": 0.45, "amp_deg": 1.95, "tilt_deg": 3.9, "droop": 0.7, "phase": 0.0},
+          {"pivot": [0.155, 0.07], "dir_deg": 90, "spread_deg": 100, "radius": 0.45, "amp_deg": 0.98, "tilt_deg": 2, "droop": 0.7, "phase": 2.0}
+        ]
       }
     }
   ]

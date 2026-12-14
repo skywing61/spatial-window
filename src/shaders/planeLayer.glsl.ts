@@ -24,6 +24,13 @@ export const planeLayerVertexShader = /* glsl */ `
   uniform float uDefaultEyeZ; // 預設人眼 Z（公尺，例 0.68）
   uniform float uWindGust;    // 非週期陣風振幅（公尺）
   uniform float uWindSpeed;   // 風速倍率（連動天氣或預設 1.0）
+  uniform int uBranchCount;          // 枝條鉸接數（0 = 使用 wind_map 舊模式）
+  uniform vec4 uBranchGeo[4];
+  uniform vec4 uBranchParam[4];
+  uniform float uBranchRadius[4];    // 影響半徑（公尺）
+  uniform float uBranchTilt[4];      // 前後傾斜擺角振幅（rad）
+  uniform float uBranchFreq[4];      // 擺動頻率倍率（各枝不同 → 不同步）
+  uniform float uWindTilt;    // 前後傾斜比例：Z 位移 = Y 位移 × 此值（透視形變）
   uniform sampler2D uWindMap; // R=柔軟度(0剛體鎖死..1葉尖), G=相位偏移(0..1)
   uniform bool uHasWindMap;
 
@@ -48,14 +55,62 @@ export const planeLayerVertexShader = /* glsl */ `
       p.x += uSway * pow(w, 1.5) * sin(ph + w * 1.2);
     }
 
-    // 多頻非週期陣風包絡 + 空間行進波 + 高頻葉尖顫動（R 鎖死樹幹/窗緣根部，G 錯開不同枝叢相位）
-    if (abs(uWindGust) > 0.0) {
-      float flex = 1.0;
-      float phaseOff = uPhase;
+    // 整層同步的大面積上下飄動 + 微量前後傾斜（透視形變）。
+    // 刻意不做任何局部相位、顫動或波紋：全層共用同一條時間波形，只用「大幅模糊」後的柔軟度當權重，
+    // 讓樹幹／根部保持不動、枝葉整片一起起伏。
+    if (uBranchCount > 0) {
+      // 枝條鉸接模式：每根枝條繞「接在樹幹上的點」剛體轉動 → 根部不動、越往外動越多，看得出是接在樹上的
+      float t = uTime * max(uWindSpeed, 0.35);
+      vec2 disp = vec2(0.0);
+      float dz = 0.0;
+      for (int i = 0; i < 4; i++) {
+        if (i >= uBranchCount) break;
+        vec4 prm = uBranchParam[i];   // x=擺角振幅(rad) y=扇形範圍 cos 門檻 z=下垂比例 w=相位
+        vec4 geo = uBranchGeo[i];     // xy=接點（平面本地公尺） zw=枝條伸出方向（單位向量）
+        vec2 r = position.xy - geo.xy;
+        float len = length(r);
+        float along = dot(r / max(len, 1e-4), geo.zw);
+        // 只帶動接點「前方」扇形內的部分（樹幹在接點後方，保持不動）
+        float w = smoothstep(prm.y - 0.22, prm.y + 0.22, along);
+        w *= 1.0 - smoothstep(uBranchRadius[i] * 0.75, uBranchRadius[i], len);
+        w *= smoothstep(0.0, uBranchRadius[i] * 0.08, len);
+        if (w <= 0.0) continue;
+        float ph = prm.w + uPhase;
+        // 陣風依接點的世界 X 位置延遲抵達（由左往右掃過，跨圖層一致），再加上各枝自身的時間差
+        float wx = (modelMatrix * vec4(geo.xy, 0.0, 1.0)).x;
+        float gT = t - wx * 2.4 - prm.w * 1.7;
+        float gustRaw = 0.5 + 0.5 * sin(gT * 0.33 + uPhase * 0.5) * cos(gT * 0.21 - 0.8);
+        float gustEnv = 0.22 + 0.98 * pow(clamp(gustRaw, 0.0, 1.0), 1.65);
+        // 各枝固有頻率不同（枝條長短粗細不同），同一根枝條內仍是單一剛體波形
+        float tb = t * uBranchFreq[i];
+        float nod = sin(tb * 0.9 + ph) * 0.7 + sin(tb * 1.43 + ph * 1.3 + 0.7) * 0.3;
+        float theta = prm.x * gustEnv * nod;
+        vec2 rotD = theta * vec2(-r.y, r.x);         // 繞接點轉（枝條點頭）
+        vec2 droopD = theta * vec2(0.0, len);        // 整叢一起上揚／下垂（樹冠、蕨葉）
+        // 前後傾斜：枝條繞接點轉出畫面平面 φ 角 → 末端前後移動 len·sinφ，
+        // 投影長度縮為 cosφ（朝接點收縮，橫伸枝條即寬度被壓縮），加上真實 Z 位移的透視放大縮小
+        float phi = uBranchTilt[i] * gustEnv * nod;
+        vec2 shrink = -r * (1.0 - cos(phi));
+        disp += w * (mix(rotD, droopD, prm.z) + shrink);
+        dz -= w * len * sin(phi);
+      }
+      p.xy += disp;
+      p.z += dz;
+    } else if (abs(uWindGust) > 0.0) {
+      float flex;
       if (uHasWindMap) {
-        vec2 wm = texture2D(uWindMap, vUv).rg;
-        flex = wm.r;
-        phaseOff += wm.g * 6.2831853;
+        // 9 點寬核低通（半徑約 8% 畫面），柔軟度只剩大尺度漸層，不會分區各動各的
+        vec2 r = vec2(0.08, 0.08 * 16.0 / 9.0);
+        float s = texture2D(uWindMap, vUv).r * 4.0;
+        s += texture2D(uWindMap, vUv + vec2( r.x, 0.0)).r * 2.0;
+        s += texture2D(uWindMap, vUv + vec2(-r.x, 0.0)).r * 2.0;
+        s += texture2D(uWindMap, vUv + vec2(0.0,  r.y)).r * 2.0;
+        s += texture2D(uWindMap, vUv + vec2(0.0, -r.y)).r * 2.0;
+        s += texture2D(uWindMap, vUv + r).r;
+        s += texture2D(uWindMap, vUv - r).r;
+        s += texture2D(uWindMap, vUv + vec2(r.x, -r.y)).r;
+        s += texture2D(uWindMap, vUv + vec2(-r.x, r.y)).r;
+        flex = smoothstep(0.0, 1.0, s / 16.0);
       } else {
         float wDist = clamp(length(d) / max(uPlaneDiag * 0.5, 1e-3), 0.0, 1.0);
         flex = pow(wDist, 1.5);
@@ -63,16 +118,15 @@ export const planeLayerVertexShader = /* glsl */ `
 
       if (flex > 0.002) {
         float t = uTime * max(uWindSpeed, 0.35);
-        // 互質頻率疊加出不規則陣風強度（平靜 → 陣風壓下 → 彈性回彈）
-        float gustRaw = 0.5 + 0.5 * sin(t * 0.33 + phaseOff * 0.5) * cos(t * 0.21 - 0.8);
+        // 互質頻率疊加出不規則陣風強度（平靜 → 陣風壓下 → 彈性回彈），全層共用
+        float gustRaw = 0.5 + 0.5 * sin(t * 0.33 + uPhase * 0.5) * cos(t * 0.21 - 0.8);
         float gustEnv = 0.22 + 0.98 * pow(clamp(gustRaw, 0.0, 1.0), 1.65);
-
-        // 同一根枝條共用單一剛體共振波形（移除 vUv 空間波，硬枝不軟化變形）
-        float nod = sin(t * 1.15 + phaseOff) * 0.68 + sin(t * 1.87 + phaseOff * 1.3 + 0.7) * 0.32;
-        float amp = uWindGust * flex * gustEnv;
-        // 以垂直上下點頭為主（Y），僅帶極微弱弧線橫向耦合（X）
-        p.y += nod * amp;
-        p.x += nod * 0.22 * amp;
+        float nod = sin(t * 0.9 + uPhase) * 0.7 + sin(t * 1.43 + uPhase * 1.3 + 0.7) * 0.3;
+        float amp = uWindGust * flex * gustEnv * nod;
+        // 上下飄動為主
+        p.y += amp;
+        // 枝葉上揚時略往後倒、下壓時略往前（繞橫軸傾斜）→ 隨距離自然產生透視縮放與視差
+        p.z -= amp * uWindTilt;
       }
     }
 
