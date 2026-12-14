@@ -63,21 +63,16 @@ export const planeLayerVertexShader = /* glsl */ `
 
       if (flex > 0.002) {
         float t = uTime * max(uWindSpeed, 0.35);
-        // 互質無理數頻率疊加出不規則陣風強度（平靜 → 陣風起 → 漸弱回彈）
-        float gustRaw = 0.5 + 0.5 * sin(t * 0.37 + phaseOff * 0.45) * cos(t * 0.23 - 0.85);
-        float gustEnv = 0.26 + 0.96 * pow(clamp(gustRaw, 0.0, 1.0), 1.55);
+        // 互質頻率疊加出不規則陣風強度（平靜 → 陣風壓下 → 彈性回彈）
+        float gustRaw = 0.5 + 0.5 * sin(t * 0.33 + phaseOff * 0.5) * cos(t * 0.21 - 0.8);
+        float gustEnv = 0.22 + 0.98 * pow(clamp(gustRaw, 0.0, 1.0), 1.65);
 
-        // 主枝低頻非週期擺動（由左向右掃過的空間風波）
-        float travel = vUv.x * 3.1 - t * 0.62 + phaseOff;
-        float primaryX = sin(t * 0.89 + travel) * 0.62 + sin(t * 1.43 - travel * 0.7 + 1.3) * 0.38;
-        float primaryY = cos(t * 0.71 + travel * 0.85) * 0.42 + sin(t * 1.19 + phaseOff) * 0.22;
-
-        // 葉尖高頻細顫（陣風強時才明顯）
-        float flutter = sin(t * 4.7 + vUv.x * 19.0 + vUv.y * 13.0 + phaseOff * 2.0) * 0.16 * gustEnv;
-
+        // 同一根枝條共用單一剛體共振波形（移除 vUv 空間波，硬枝不軟化變形）
+        float nod = sin(t * 1.15 + phaseOff) * 0.68 + sin(t * 1.87 + phaseOff * 1.3 + 0.7) * 0.32;
         float amp = uWindGust * flex * gustEnv;
-        p.x += (primaryX + flutter) * amp;
-        p.y += (primaryY * 0.48 + flutter * 0.35) * amp;
+        // 以垂直上下點頭為主（Y），僅帶極微弱弧線橫向耦合（X）
+        p.y += nod * amp;
+        p.x += nod * 0.22 * amp;
       }
     }
 
@@ -192,12 +187,12 @@ export const planeLayerFragmentShader = /* glsl */ `
 
       vec3 sunLin = swSrgbToLinear(uSunColor);
       float effectiveStrength = uSunStrength * mix(1.0, 0.96, uNightFactor);
-      float midSoft = smoothstep(0.01, 0.05, uFogAmount);
-      // 前景（L3/L4/L5, midSoft=0）拉大受光面與背光面動態反差，讓太陽／月亮掃過時立體光影更鮮明
-      float relief = mix(mix(0.32, 0.56, midSoft), mix(1.92, 1.48, midSoft), ndotl);
+      float midSoft = smoothstep(0.005, 0.025, uFogAmount);
+      // 前景（L3/L4/L5, midSoft=0）拉大受光面與背光面動態反差；中景 L2 壓低過曝維持深翠綠層次
+      float relief = mix(mix(0.32, 0.64, midSoft), mix(1.92, 1.30, midSoft), ndotl);
       vec3 shadowTint = mix(vec3(0.62, 0.74, 0.92), vec3(0.48, 0.60, 0.88), uNightFactor);
       // 保留適度白平衡避免跟 Golden 貼圖雙重相乘後色偏爆紅，呈現自然亮金色受光
-      vec3 dayLit = mix(vec3(1.0), sunLin, 0.56) * mix(1.50, 1.36, midSoft);
+      vec3 dayLit = mix(vec3(1.0), sunLin, 0.56) * mix(1.50, 1.16, midSoft);
       vec3 litTint = mix(dayLit, vec3(1.08, 1.26, 1.72), uNightFactor);
       vec3 shadeTint = mix(shadowTint, litTint, ndotl);
       lin *= mix(vec3(1.0), shadeTint * relief, clamp(effectiveStrength * mix(0.92, 0.68, midSoft), 0.0, 1.0));
@@ -208,11 +203,13 @@ export const planeLayerFragmentShader = /* glsl */ `
       lin += rimBase * rimCol * rim * effectiveStrength * rimScale;
     }
 
-    // 4. 遠景層垂直梯度空氣透視融合（雲海處輕微、越靠近遠山山脊頂部與邊緣越自然融入地平線天色）
+    // 4. 遠景層垂直梯度空氣透視融合（中景層收斂霧氣不洗白樹冠，遠山層才拉開至地平線天色）
     if (uFogAmount > 0.001) {
       float ridgeGrad = smoothstep(0.28, 0.72, vUv.y);
       float edgeSoft = (1.0 - smoothstep(0.65, 0.98, alpha)) * 0.35;
-      float fogMix = clamp(uFogAmount * mix(0.45, 2.15, ridgeGrad) + edgeSoft * uFogAmount * 2.0, 0.0, 0.52);
+      float farWeight = smoothstep(0.04, 0.12, uFogAmount);
+      float fogScale = mix(mix(0.35, 1.25, ridgeGrad), mix(0.45, 2.15, ridgeGrad), farWeight);
+      float fogMix = clamp(uFogAmount * fogScale + edgeSoft * uFogAmount * mix(1.0, 2.0, farWeight), 0.0, 0.52);
       lin = mix(lin, uFogColor, fogMix);
     }
 

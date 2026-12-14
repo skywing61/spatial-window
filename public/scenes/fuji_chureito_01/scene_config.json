@@ -1,6 +1,6 @@
 {
   "scene_id": "fuji_chureito_01",
-  "asset_version": 25,
+  "asset_version": 26,
   "overscan_ratio": 1.22,
   "content_zoom": 1.0,
   "screen_physical_size_m": [
@@ -89,7 +89,7 @@
       "fog": 0.0,
       "night_exposure": 0.155,
       "motion": {
-        "wind_gust": 0.0065,
+        "wind_gust": 0.005,
         "phase": 0.2
       },
       "visible": true
@@ -107,7 +107,7 @@
       "fog": 0.0,
       "night_exposure": 0.2,
       "motion": {
-        "wind_gust": 0.0105,
+        "wind_gust": 0.0085,
         "phase": 1.1
       },
       "visible": true
